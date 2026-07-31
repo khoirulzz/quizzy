@@ -1,6 +1,6 @@
 // --- KONFIGURASI VERSI ---
 // Ganti versi ini SETIAP KALI update kodingan (samakan dengan APP_VERSION di index.html)
-const APP_VERSION = 'v5.6.3'; 
+const APP_VERSION = 'v5.6.8'; 
 
 const CACHE_NAME = `quizzy-cache-${APP_VERSION}`;
 const ASSETS_TO_CACHE = [

@@ -1,0 +1,11 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_CLASSES_ROOT\vscode]
+@="URL:vscode"
+
+[HKEY_CLASSES_ROOT\vscode\shell]
+
+[HKEY_CLASSES_ROOT\vscode\shell\open]
+
+[HKEY_CLASSES_ROOT\vscode\shell\open\command]
+@="\"C:\\Users\\Ulum Baik\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe\" \"--open-url\" \"--\" \"%1\""

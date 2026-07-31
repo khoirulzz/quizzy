@@ -1083,7 +1083,7 @@
       <div class="donate-content">
         <img
           src="/images/logo-bri.png"
-          alt="BRI Logo"
+          alt="BRI Logo" 
           class="bank-logo"
         >
 
@@ -1797,7 +1797,7 @@
         </div>
     </section>
 <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInAnonymously, onAuthStateChanged, signOut, GoogleAuthProvider, signInWithPopup, updateProfile, sendPasswordResetEmail, updatePassword } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, collection, query, where, onSnapshot, serverTimestamp, orderBy, increment, limit, writeBatch, deleteDoc, getDocs, getCountFromServer } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
@@ -1805,45 +1805,21 @@ const firebaseConfig = { apiKey: "AIzaSyCV6MW5B2Au4gEbeSO5qdvb3TSmpdAir5s", auth
 const appInfo = { id: typeof __app_id !== 'undefined' ? __app_id : 'default-quizzy-id', fbApp: initializeApp(firebaseConfig) };
 const auth = getAuth(appInfo.fbApp);
 const db = getFirestore(appInfo.fbApp);
-// KONFIGURASI WORKER R2 (BARU)
+
 const UPLOAD_WORKER_URL = "https://quizzy-uploader.skripzy-app.workers.dev";
-// --- GLOBAL ERROR & OFFLINE HANDLING (NEW) ---
-// --- FIX FUNGSI GLOBAL (Agar bisa dipanggil onclick HTML) ---
+
+// --- GLOBAL ERROR HANDLING ---
 window.onerror = function (msg, url, lineNo, columnNo, error) {
     console.error("Global Error:", msg, error);
-    // Jangan tampilkan alert jika error hanya masalah resize/network kecil
     if (msg.includes('ResizeObserver') || msg.includes('Script error')) return false;
-    
-    Swal.fire({
-        title: 'Terjadi Kesalahan',
-        text: 'Sistem mengalami gangguan teknis. Silakan muat ulang halaman.',
-        icon: 'error',
-        confirmButtonText: 'Muat Ulang',
-        allowOutsideClick: false
-    }).then((res) => {
-        if(res.isConfirmed) window.location.reload();
-    });
+    Swal.fire({ title: 'Terjadi Kesalahan', text: 'Sistem mengalami gangguan teknis. Silakan muat ulang halaman.', icon: 'error', confirmButtonText: 'Muat Ulang', allowOutsideClick: false }).then((res) => { if(res.isConfirmed) window.location.reload(); });
     return false;
 };
 
-window.addEventListener('offline', () => {
-    Swal.fire({
-        toast: true, position: 'top-end', icon: 'warning',
-        title: 'Koneksi Terputus', text: 'Cek internet Anda.',
-        showConfirmButton: false, timer: null
-    });
-    document.body.classList.add('grayscale'); // Efek visual
-});
+window.addEventListener('offline', () => { Swal.fire({ toast: true, position: 'top-end', icon: 'warning', title: 'Koneksi Terputus', text: 'Cek internet Anda.', showConfirmButton: false, timer: null }); document.body.classList.add('grayscale'); });
+window.addEventListener('online', () => { Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Online Kembali', text: 'Sinkronisasi data...', showConfirmButton: false, timer: 3000 }); document.body.classList.remove('grayscale'); });
 
-window.addEventListener('online', () => {
-    Swal.fire({
-        toast: true, position: 'top-end', icon: 'success',
-        title: 'Online Kembali', text: 'Sinkronisasi data...',
-        showConfirmButton: false, timer: 3000
-    });
-    document.body.classList.remove('grayscale');
-});
-// --- UTILS & ERROR HANDLING ---
+// --- UTILS ---
 const notify = (title, text, icon = 'info') => { Swal.fire({ title, text, icon, confirmButtonText: 'OK', buttonsStyling: false, customClass: { confirmButton: 'btn-primary px-6 py-2 rounded-lg' } }); };
 const handleError = (error) => {
     console.error(error); let msg = "Terjadi kesalahan sistem."; const code = error.code || error.message;
@@ -1852,6 +1828,7 @@ const handleError = (error) => {
     else if (code.includes('permission-denied')) msg = "Anda tidak memiliki akses.";
     notify('Ups!', msg, 'error');
 };
+
 const compressImage = (file, maxWidth = 800, quality = 0.7) => {
     return new Promise((resolve, reject) => {
         const reader = new FileReader(); reader.readAsDataURL(file);
@@ -1861,65 +1838,71 @@ const compressImage = (file, maxWidth = 800, quality = 0.7) => {
 
 const uploadImage = async (file) => {
     try {
-        // 1. Kompres gambar (tetap sama biar hemat kuota)
         const compressedBlob = await compressImage(file, 800, 0.7);
-        
         const f = new FormData();
-        // Kita kirim dengan nama "image" agar cocok dengan Worker
         f.append("image", compressedBlob, "upload.jpg");
 
-        // Efek Visual: Ubah tombol jadi loading biar user tau proses berjalan
-        // (Mencari tombol upload terdekat yang sedang ditekan)
         const btn = document.querySelector('button[onclick*="handleImg"]');
         const originalText = btn ? btn.innerHTML : '';
         if(btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
 
-        // 2. Kirim ke Worker Cloudflare kamu
-        const r = await fetch(UPLOAD_WORKER_URL, {
-            method: "POST",
-            body: f
-        });
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 30000); 
 
-        // Kembalikan tombol ke bentuk semula
+        const r = await fetch(UPLOAD_WORKER_URL, { method: "POST", body: f, signal: controller.signal });
+        clearTimeout(timeoutId);
         if(btn) btn.innerHTML = originalText;
 
         if (!r.ok) throw new Error("Gagal koneksi ke server upload");
-
         const d = await r.json();
-        
-        if (d.success) {
-            // BERHASIL! Kembalikan URL CDN R2
-            return d.url; 
-        } else {
-            throw new Error(d.error || "Gagal mendapatkan URL");
-        }
+        if (d.success) return d.url; 
+        else throw new Error(d.error || "Gagal mendapatkan URL");
 
     } catch (e) {
         console.error("Upload Error:", e);
-        notify("Gagal Upload", "Periksa koneksi internet atau coba lagi.", "error");
-        
-        // Jaga-jaga kembalikan tombol jika error
+        if (e.name === 'AbortError') { notify("Timeout", "Upload terlalu lama. Coba lagi dengan gambar lebih kecil.", "warning"); } 
+        else { notify("Gagal Upload", "Periksa koneksi internet atau coba lagi.", "error"); }
         const btn = document.querySelector('button[onclick*="handleImg"]');
         if(btn && !btn.innerHTML.includes('Upload')) btn.innerHTML = '<i class="fa-solid fa-plus"></i> Upload';
-        
         return null;
     }
 };
+
 const getMascotSVG = (e) => { const c={idle:'#2575fc',happy:'#2ecc71',sad:'#e74c3c',wait:'#f1c40f'}[e]||'#2575fc'; const m=e==='happy'?'d="M30 65 Q50 80 70 65"':e==='sad'?'d="M30 75 Q50 60 70 75"':'d="M30 70 L70 70"'; const eyes=e==='wait'?'<circle cx="35" cy="45" r="5"/><circle cx="65" cy="45" r="5"/>':'<circle cx="35" cy="45" r="8" fill="white"/><circle cx="65" cy="45" r="8" fill="white"/><circle cx="35" cy="45" r="3"/><circle cx="65" cy="45" r="3"/>'; return `<svg viewBox="0 0 100 100" class="mascot-svg animate-bounce"><rect x="10" y="20" width="80" height="70" rx="10" fill="${c}" stroke="white" stroke-width="4"/><rect x="20" y="10" width="10" height="10" fill="gray"/><rect x="70" y="10" width="10" height="10" fill="gray"/><line x1="25" y1="10" x2="15" y2="0" stroke="gray" stroke-width="3"/><circle cx="15" cy="0" r="4" fill="red" class="animate-pulse"/>${eyes}<path ${m} stroke="white" stroke-width="4" fill="none"/></svg>`; };
 const setMascot = (e,t=null) => { document.getElementById('mascot-svg-wrapper').innerHTML=getMascotSVG(e); if(t){const b=document.getElementById('mascot-bubble'); b.innerText=t; b.classList.add('show'); setTimeout(()=>b.classList.remove('show'),4000);} };
 setInterval(()=>{if(!document.getElementById('page-host').classList.contains('active'))return; const p=["Semangat!","Ayo bisa!","Fokus ya!","Jangan nyerah!","Seru kan?","Hihihi","Wow!"]; if(Math.random()>0.7)setMascot('idle',p[Math.floor(Math.random()*p.length)]);},8000);
 
 window.app = {
-    user: null, 
+    user: null,
+
+    cleanup: {
+        all: () => {
+            console.log("🧹 Cleaning up resources...");
+            if (app.host.timerInterval) { clearInterval(app.host.timerInterval); app.host.timerInterval = null; }
+            if (app.host.tauntTimer) { clearInterval(app.host.tauntTimer); app.host.tauntTimer = null; }
+            if (app.host.listeners && app.host.listeners.length > 0) { app.host.listeners.forEach(unsub => { try { unsub(); } catch(e) {} }); app.host.listeners = []; }
+            if (app.studio.listener) { try { app.studio.listener(); } catch(e) {} app.studio.listener = null; }
+            if (app.student.listenerUnsub) { try { app.student.listenerUnsub(); } catch(e) {} app.student.listenerUnsub = null; }
+            ['host-answers-grid', 'v-options', 'seq-container'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; });
+            app.host.isEnding = false; app.student.isSubmitting = false; app.ai.isGenerating = false;
+        }
+    },
+
     utils: {
         startTimer: (elId, durationSeconds, serverStartTime) => {
             const el = document.getElementById(elId); if(!el || !serverStartTime) return; el.style.transition = 'none'; const startMs = serverStartTime.toDate().getTime(); const endMs = startMs + (durationSeconds * 1000);
             const update = () => { const now = Date.now(); const remaining = endMs - now; const pct = Math.max(0, (remaining / (durationSeconds * 1000)) * 100); el.style.width = pct + "%"; if (pct < 25) el.className = 'h-full w-full bg-red-500 shadow-[0_0_15px_rgba(239,68,68,0.8)]'; else if (pct < 50) el.className = 'h-full w-full bg-yellow-400'; else el.className = 'h-full w-full bg-gradient-to-r from-blue-400 to-purple-600'; if (remaining > 0 && document.getElementById(elId)) requestAnimationFrame(update); }; requestAnimationFrame(update);
         }
     },
-    router: (pid) => { document.querySelectorAll('.page-section').forEach(el=>el.classList.remove('active')); const t=document.getElementById(`page-${pid}`); if(t)t.classList.add('active'); if(pid==='studio'&&app.user&&!app.user.isAnonymous)app.studio.init(); if(pid==='admin')app.admin.init(); },
 
-    // --- ADMIN PANEL LOGIC ---
+    router: (pid) => {
+        if (pid !== 'play' && pid !== 'host') { app.cleanup.all(); }
+        document.querySelectorAll('.page-section').forEach(el=>el.classList.remove('active'));
+        const t=document.getElementById(`page-${pid}`); if(t)t.classList.add('active');
+        if(pid==='studio'&&app.user&&!app.user.isAnonymous)app.studio.init();
+        if(pid==='admin')app.admin.init();
+    },
+
     admin: {
         isAdmin: false,
         check: async (uid) => {
@@ -1927,37 +1910,28 @@ window.app = {
                 const u = await getDoc(doc(db, `artifacts/${appInfo.id}/users`, uid));
                 if (u.exists() && u.data().isAdmin === true) {
                     app.admin.isAdmin = true;
-                    // Tampilkan tombol Admin di Navbar (Inject manual biar aman)
                     const nav = document.querySelector('nav .flex.items-center.gap-2');
                     if(nav && !document.getElementById('btn-admin-nav')) {
-                        const btn = document.createElement('button'); btn.id='btn-admin-nav'; btn.innerHTML='<i class="fa-solid fa-user-shield"></i>'; btn.className='bg-red-500/20 text-red-400 px-3 py-2 rounded-lg text-xs hover:bg-red-500 hover:text-white transition'; btn.onclick=()=>app.router('admin'); btn.title="Admin Panel";
-                        nav.insertBefore(btn, nav.firstChild);
+                        const btn = document.createElement('button'); btn.id='btn-admin-nav'; btn.innerHTML='<i class="fa-solid fa-user-shield"></i>'; btn.className='bg-red-500/20 text-red-400 px-3 py-2 rounded-lg text-xs hover:bg-red-500 hover:text-white transition'; btn.onclick=()=>app.router('admin'); btn.title="Admin Panel"; nav.insertBefore(btn, nav.firstChild);
                     }
                 }
             } catch(e){ console.log("Not admin"); }
         },
-        init: () => {
-            if(!app.admin.isAdmin) return app.router('studio');
-            app.admin.refresh();
-        },
+        init: () => { if(!app.admin.isAdmin) return app.router('studio'); app.admin.refresh(); },
         refresh: async () => {
-            // 1. Load Stats (Aggregation)
             const countUsers = await getCountFromServer(collection(db, `artifacts/${appInfo.id}/users`));
             const countLib = await getCountFromServer(collection(db, `artifacts/${appInfo.id}/public/data/library`));
             const countReports = await getCountFromServer(collection(db, `artifacts/${appInfo.id}/public/data/reports`));
-            
             document.getElementById('adm-count-users').innerText = countUsers.data().count;
             document.getElementById('adm-count-lib').innerText = countLib.data().count;
             document.getElementById('adm-count-reports').innerText = countReports.data().count;
             document.getElementById('adm-badge-reports').innerText = countReports.data().count;
-            
             app.admin.switchTab('reports');
         },
         switchTab: (tab) => {
             const area = document.getElementById('adm-content-area'); area.innerHTML = '<div class="loader"></div>';
             document.getElementById('adm-tab-reports').className = tab==='reports' ? 'font-bold text-white border-b-2 border-red-500 pb-2' : 'font-bold text-gray-500 hover:text-white pb-2 transition';
             document.getElementById('adm-tab-library').className = tab==='library' ? 'font-bold text-white border-b-2 border-red-500 pb-2' : 'font-bold text-gray-500 hover:text-white pb-2 transition';
-            
             if(tab === 'reports') app.admin.loadReports(area); else app.admin.loadLibrary(area);
         },
         loadReports: async (area) => {
@@ -1965,216 +1939,52 @@ window.app = {
             onSnapshot(q, s => {
                 if(s.empty) { area.innerHTML = '<div class="text-center text-gray-500 py-10">Tidak ada laporan.</div>'; return; }
                 let html = '';
-                s.forEach(d => {
-                    const r = d.data();
-                    html += `<div class="glass-panel p-4 flex justify-between items-start gap-4">
-                        <div class="flex-1">
-                            <div class="flex items-center gap-2 mb-1"><span class="bg-red-500/20 text-red-400 text-[10px] px-2 py-0.5 rounded uppercase font-bold">${r.reason}</span><span class="text-xs text-gray-500">${r.createdAt?.toDate().toLocaleString()}</span></div>
-                            <p class="text-sm font-bold text-white mb-1">Kuis ID: ${r.quizId}</p>
-                            ${r.description ? `<p class="text-xs text-gray-300 italic">"${r.description}"</p>` : ''}
-                            <p class="text-[10px] text-gray-500 mt-2">Pelapor: ${r.reporterName}</p>
-                        </div>
-                        <div class="flex flex-col gap-2">
-                            <button onclick="app.admin.deleteQuiz('${r.quizId}', '${d.id}')" class="bg-red-600 text-white text-xs px-3 py-2 rounded hover:bg-red-700">Hapus Kuis</button>
-                            <button onclick="app.admin.dismissReport('${d.id}')" class="bg-gray-700 text-gray-300 text-xs px-3 py-2 rounded hover:bg-gray-600">Abaikan</button>
-                        </div>
-                    </div>`;
-                });
+                s.forEach(d => { const r = d.data(); html += `<div class="glass-panel p-4 flex justify-between items-start gap-4"><div class="flex-1"><div class="flex items-center gap-2 mb-1"><span class="bg-red-500/20 text-red-400 text-[10px] px-2 py-0.5 rounded uppercase font-bold">${r.reason}</span><span class="text-xs text-gray-500">${r.createdAt?.toDate().toLocaleString()}</span></div><p class="text-sm font-bold text-white mb-1">Kuis ID: ${r.quizId}</p>${r.description ? `<p class="text-xs text-gray-300 italic">"${r.description}"</p>` : ''}<p class="text-[10px] text-gray-500 mt-2">Pelapor: ${r.reporterName}</p></div><div class="flex flex-col gap-2"><button onclick="app.admin.deleteQuiz('${r.quizId}', '${d.id}')" class="bg-red-600 text-white text-xs px-3 py-2 rounded hover:bg-red-700">Hapus Kuis</button><button onclick="app.admin.dismissReport('${d.id}')" class="bg-gray-700 text-gray-300 text-xs px-3 py-2 rounded hover:bg-gray-600">Abaikan</button></div></div>`; });
                 area.innerHTML = html;
             });
         },
         loadLibrary: async (area) => {
-            // Load latest 50 library items
             const q = query(collection(db, `artifacts/${appInfo.id}/public/data/library`), orderBy('createdAt', 'desc'), limit(50));
-            const s = await getDocs(q);
-            let html = '<div class="grid gap-4">';
-            s.forEach(d => {
-                const l = d.data();
-                html += `<div class="glass-panel p-4 flex justify-between items-center"><div><h4 class="font-bold text-white">${l.title}</h4><p class="text-xs text-gray-400">by ${l.author}</p></div><button onclick="app.admin.deleteQuiz('${d.id}')" class="text-red-400 hover:text-white"><i class="fa-solid fa-trash"></i></button></div>`;
-            });
-            html += '</div>'; area.innerHTML = html;
+            const s = await getDocs(q); let html = '<div class="grid gap-4">';
+            s.forEach(d => { const l = d.data(); html += `<div class="glass-panel p-4 flex justify-between items-center"><div><h4 class="font-bold text-white">${l.title}</h4><p class="text-xs text-gray-400">by ${l.author}</p></div><button onclick="app.admin.deleteQuiz('${d.id}')" class="text-red-400 hover:text-white"><i class="fa-solid fa-trash"></i></button></div>`; }); html += '</div>'; area.innerHTML = html;
         },
         deleteQuiz: async (quizId, reportId = null) => {
             Swal.fire({ title: 'Hapus Kuis Publik?', text: "Tindakan ini permanen.", icon: 'warning', showCancelButton: true, confirmButtonText: 'Ya, Hapus' }).then(async (res) => {
-                if(res.isConfirmed) {
-                    await deleteDoc(doc(db, `artifacts/${appInfo.id}/public/data/library`, quizId));
-                    if(reportId) await deleteDoc(doc(db, `artifacts/${appInfo.id}/public/data/reports`, reportId));
-                    notify("Terhapus", "Kuis berhasil dihapus dari Bank Soal.", "success");
-                    if(app.admin.isAdmin) app.admin.refresh();
-                }
+                if(res.isConfirmed) { await deleteDoc(doc(db, `artifacts/${appInfo.id}/public/data/library`, quizId)); if(reportId) await deleteDoc(doc(db, `artifacts/${appInfo.id}/public/data/reports`, reportId)); notify("Terhapus", "Kuis berhasil dihapus dari Bank Soal.", "success"); if(app.admin.isAdmin) app.admin.refresh(); }
             });
         },
         dismissReport: async (id) => { await deleteDoc(doc(db, `artifacts/${appInfo.id}/public/data/reports`, id)); }
     },
-// ... setelah admin: {},
 
     ai: {
-        // API Keys Backup (Digunakan Bergantian)
-        keys: [
-            "AIzaSyBhSWL0NrsJzj5MYjcx_FHzc3uOfvkqu7o",
-            "AIzaSyDgGKemxcqAyrf2bhf-Qi6l7WtiuzvImWs"
-        ],
-        currentKeyIndex: 0,
-
-        // Fungsi untuk ambil Key secara bergantian
-        getKey: () => {
-            const key = app.ai.keys[app.ai.currentKeyIndex];
-            // Update index untuk next request (Round Robin)
-            app.ai.currentKeyIndex = (app.ai.currentKeyIndex + 1) % app.ai.keys.length;
-            return key;
-        },
-
-        toggleCustomSubject: (el) => {
-            const customInput = document.getElementById('ai-custom-subject');
-            if (el.value === 'Lainnya') {
-                el.classList.add('hidden');
-                customInput.classList.remove('hidden');
-                customInput.focus();
-            }
-        },
-reset: () => {
-            // 1. Reset Inputan Text
-            document.getElementById('ai-custom-subject').value = '';
-            document.getElementById('ai-prompt').value = '';
-            
-            // 2. Reset Dropdown Mapel (Kembalikan ke B.Indo & Munculkan lagi)
-            const sel = document.getElementById('ai-subject');
-            const inp = document.getElementById('ai-custom-subject');
-            
-            sel.value = 'B.Indo';
-            sel.classList.remove('hidden'); // Munculkan Dropdown
-            inp.classList.add('hidden');    // Sembunyikan Input Manual
-            
-            // 3. Reset Pilihan Lain (Opsional)
-            document.getElementById('ai-count').value = '10';
-            // Reset radio button ke Standar
-            const radios = document.getElementsByName('ai_diff');
-            for(let r of radios) { if(r.value === 'Standar') r.checked = true; }
-        },
+        keys: ["AIzaSyBhSWL0NrsJzj5MYjcx_FHzc3uOfvkqu7o", "AIzaSyDgGKemxcqAyrf2bhf-Qi6l7WtiuzvImWs"], currentKeyIndex: 0, isGenerating: false,
+        getKey: () => { const key = app.ai.keys[app.ai.currentKeyIndex]; app.ai.currentKeyIndex = (app.ai.currentKeyIndex + 1) % app.ai.keys.length; return key; },
+        toggleCustomSubject: (el) => { const customInput = document.getElementById('ai-custom-subject'); if (el.value === 'Lainnya') { el.classList.add('hidden'); customInput.classList.remove('hidden'); customInput.focus(); } },
+        reset: () => { document.getElementById('ai-custom-subject').value = ''; document.getElementById('ai-prompt').value = ''; const sel = document.getElementById('ai-subject'); const inp = document.getElementById('ai-custom-subject'); sel.value = 'B.Indo'; sel.classList.remove('hidden'); inp.classList.add('hidden'); document.getElementById('ai-count').value = '10'; const radios = document.getElementsByName('ai_diff'); for(let r of radios) { if(r.value === 'Standar') r.checked = true; } },
         generate: async () => {
-            // 1. Ambil Data Form
-            const subjectSelect = document.getElementById('ai-subject');
-            let subject = subjectSelect.value;
-            if (subject === 'Lainnya') {
-                subject = document.getElementById('ai-custom-subject').value.trim();
-            }
-            
-            const level = document.getElementById('ai-level').value;
-            const count = document.getElementById('ai-count').value;
-            const difficulty = document.querySelector('input[name="ai_diff"]:checked').value;
-            const extraInst = document.getElementById('ai-prompt').value;
-
+            if (app.ai.isGenerating) return notify("Tunggu", "AI masih memproses request sebelumnya.", "info");
+            const subjectSelect = document.getElementById('ai-subject'); let subject = subjectSelect.value; if (subject === 'Lainnya') subject = document.getElementById('ai-custom-subject').value.trim();
+            const level = document.getElementById('ai-level').value; const count = document.getElementById('ai-count').value; const difficulty = document.querySelector('input[name="ai_diff"]:checked').value; const extraInst = document.getElementById('ai-prompt').value;
             if (!subject) return notify("Data Kurang", "Pilih atau isi mata pelajaran dulu.", "warning");
-
-            // 2. UI Loading
-            const btn = document.getElementById('btn-ai-generate');
-            const originalText = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-xl"></i> SEDANG BERPIKIR...';
-            btn.disabled = true;
-
-            // 3. Susun Prompt (Instruksi ke AI)
-            const prompt = `
-                Buatkan ${count} soal pilihan ganda (Multiple Choice) untuk mata pelajaran ${subject}.
-                Target siswa: ${level}.
-                Tingkat kesulitan: ${difficulty}.
-                ${extraInst ? `Instruksi tambahan: ${extraInst}` : ''}
-
-                Format Output WAJIB JSON Array murni tanpa markdown, tanpa teks pembuka/penutup.
-                Struktur JSON harus persis seperti ini:
-                [
-                    {
-                        "text": "Pertanyaan disini",
-                        "options": ["Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D"],
-                        "correctIndex": 0 
-                    }
-                ]
-                Catatan: 
-                - "correctIndex" adalah angka 0-3 (0=A, 1=B, 2=C, 3=D).
-                - Pastikan jawaban benar terdistribusi acak, jangan A semua.
-                - Bahasa Indonesia yang baku dan edukatif.
-            `;
-
+            app.ai.isGenerating = true; const btn = document.getElementById('btn-ai-generate'); const originalText = btn.innerHTML; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-xl"></i> SEDANG BERPIKIR...'; btn.disabled = true;
+            const prompt = `Buatkan ${count} soal pilihan ganda (Multiple Choice) untuk mata pelajaran ${subject}. Target siswa: ${level}. Tingkat kesulitan: ${difficulty}. ${extraInst ? `Instruksi tambahan: ${extraInst}` : ''} Format Output WAJIB JSON Array murni tanpa markdown, tanpa teks pembuka/penutup. Struktur JSON: [{"text": "Pertanyaan", "options": ["A", "B", "C", "D"], "correctIndex": 0}]. Note: correctIndex 0-3. Distribusi acak.`;
             try {
-                // 4. Panggil API Gemini
-                const apiKey = app.ai.getKey();
-                const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`;
-
-                const response = await fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        contents: [{ parts: [{ text: prompt }] }]
-                    })
-                });
-
+                const apiKey = app.ai.getKey(); const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`;
+                const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
                 if (!response.ok) throw new Error("Gagal menghubungi server AI");
-
-                const data = await response.json();
-                let rawText = data.candidates[0].content.parts[0].text;
-
-                // 5. Bersihkan Format Markdown (```json ... ```)
-                rawText = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
-
-                // 6. Parsing JSON
-                const questions = JSON.parse(rawText);
-
-                // 7. Masukkan ke Editor
-                if (Array.isArray(questions)) {
-                    questions.forEach(q => {
-                        // Validasi struktur data sebelum render
-                        if (q.text && Array.isArray(q.options) && q.options.length === 4) {
-                            app.studio.renderQuestionItem({
-                                type: 'multiple_choice',
-                                text: q.text,
-                                options: q.options,
-                                correctIndex: q.correctIndex || 0
-                            });
-                        }
-                    });
-
-                    // Sukses
-                    document.getElementById('modal-ai').classList.remove('open');
-                    notify("Magic!", `Berhasil membuat ${questions.length} soal otomatis.`, "success");
-                    
-                    // Auto-fill judul kuis jika masih kosong
-                    const titleInput = document.getElementById('edit-title');
-                    if (!titleInput.value) {
-                        titleInput.value = `Kuis ${subject} (${difficulty})`;
-                    }
-                    
-                    // Auto-fill subject & level editor
-                    document.getElementById('edit-subject').value = subjectSelect.value !== 'Lainnya' ? subject : 'Lainnya';
-                    document.getElementById('edit-level').value = level.includes('SD')?'SD':level.includes('SMP')?'SMP':level.includes('SMA')?'SMA':'UMUM';
-
-                } else {
-                    throw new Error("Format AI tidak valid.");
-                }
-
-            } catch (error) {
-                console.error("AI Error:", error);
-                notify("Gagal", "AI sedang sibuk atau error parsing. Coba lagi!", "error");
-            } finally {
-                // Reset Tombol
-                btn.innerHTML = originalText;
-                btn.disabled = false;
-            }
+                const data = await response.json(); let rawText = data.candidates[0].content.parts[0].text; rawText = rawText.replace(/```json/g, '').replace(/```/g, '').trim(); const questions = JSON.parse(rawText);
+                if (Array.isArray(questions)) { questions.forEach(q => { if (q.text && Array.isArray(q.options) && q.options.length === 4) { app.studio.renderQuestionItem({ type: 'multiple_choice', text: q.text, options: q.options, correctIndex: q.correctIndex || 0 }); } }); document.getElementById('modal-ai').classList.remove('open'); notify("Magic!", `Berhasil membuat ${questions.length} soal otomatis.`, "success"); const titleInput = document.getElementById('edit-title'); if (!titleInput.value) titleInput.value = `Kuis ${subject} (${difficulty})`; document.getElementById('edit-subject').value = subjectSelect.value !== 'Lainnya' ? subject : 'Lainnya'; document.getElementById('edit-level').value = level.includes('SD')?'SD':level.includes('SMP')?'SMP':level.includes('SMA')?'SMA':'UMUM'; } else { throw new Error("Format AI tidak valid."); }
+            } catch (error) { console.error("AI Error:", error); notify("Gagal", "AI sedang sibuk atau error parsing. Coba lagi!", "error"); } finally { btn.innerHTML = originalText; btn.disabled = false; app.ai.isGenerating = false; }
         }
     },
 
-    // ... sebelum profile: {},
     profile: {
         currentData: {},
         load: async (uid) => {
-            try {
-                const docSnap = await getDoc(doc(db, `artifacts/${appInfo.id}/users`, uid));
-                if (docSnap.exists()) app.profile.currentData = docSnap.data();
-                else app.profile.currentData = { name: app.user.displayName || "Guru", photoURL: app.user.photoURL, role: "", school: "" };
-                app.profile.updateUI();
-            } catch (e) { handleError(e); }
+            try { const docSnap = await getDoc(doc(db, `artifacts/${appInfo.id}/users`, uid)); if (docSnap.exists()) app.profile.currentData = docSnap.data(); else app.profile.currentData = { name: app.user.displayName || "Guru", photoURL: app.user.photoURL, role: "", school: "" }; app.profile.updateUI(); } catch (e) { handleError(e); }
         },
         updateUI: () => {
-            const p = app.profile.currentData;
-            const imgEl = document.getElementById('header-profile-img'); const initEl = document.getElementById('header-profile-initial'); const dot = document.getElementById('profile-incomplete-dot');
+            const p = app.profile.currentData; const imgEl = document.getElementById('header-profile-img'); const initEl = document.getElementById('header-profile-initial'); const dot = document.getElementById('profile-incomplete-dot');
             if (p.photoURL) { imgEl.src = p.photoURL; imgEl.classList.remove('hidden'); initEl.classList.add('hidden'); } else { imgEl.classList.add('hidden'); initEl.classList.remove('hidden'); initEl.innerText = (p.name || "G").charAt(0).toUpperCase(); }
             document.getElementById('prof-name').value = p.name || ""; document.getElementById('prof-school').value = p.school || ""; document.getElementById('prof-role').value = p.role || ""; document.getElementById('prof-preview').src = p.photoURL || "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z'/%3E%3C/svg%3E";
             if (!p.name || !p.school || !p.role) dot.classList.remove('hidden'); else dot.classList.add('hidden');
@@ -2195,90 +2005,26 @@ reset: () => {
         }
     },
 
-  auth: { 
-        init: () => { 
-            // 1. DETEKSI PARAMETER URL (Share ID & Join PIN)
-            // Kita deklarasikan SATU KALI saja di sini
-            const urlParams = new URLSearchParams(window.location.search);
-            let shouldCleanUrl = false;
-
-            // Cek Share ID (Untuk Guru ambil kuis)
-            if(urlParams.has('share_id')) {
-                sessionStorage.setItem('pending_share_id', urlParams.get('share_id'));
-                shouldCleanUrl = true;
-            }
-
-            // Cek Join PIN (Untuk Siswa scan QR)
-            if(urlParams.has('join_pin')) {
-                sessionStorage.setItem('auto_join_pin', urlParams.get('join_pin'));
-                shouldCleanUrl = true;
-            }
-
-            // Bersihkan URL agar rapi (jika ada param)
-            if(shouldCleanUrl) {
-                window.history.replaceState({}, document.title, window.location.pathname);
-            }
-
-            // Loader Animation
+    auth: {
+        init: () => {
+            const urlParams = new URLSearchParams(window.location.search); let shouldCleanUrl = false;
+            if(urlParams.has('share_id')) { sessionStorage.setItem('pending_share_id', urlParams.get('share_id')); shouldCleanUrl = true; }
+            if(urlParams.has('join_pin')) { sessionStorage.setItem('auto_join_pin', urlParams.get('join_pin')); shouldCleanUrl = true; }
+            if(shouldCleanUrl) { window.history.replaceState({}, document.title, window.location.pathname); }
             setTimeout(()=>document.getElementById('global-loader').classList.add('opacity-0','pointer-events-none'),2000); 
-
-            // 2. LISTENER STATUS LOGIN
             onAuthStateChanged(auth, async (u)=>{
                 window.app.user = u; 
-                
-                // SKENARIO 1: USER LOGIN (GURU)
-                if(u && !u.isAnonymous) { 
-                    app.profile.load(u.uid); 
-                    await app.admin.check(u.uid);
-                    app.studio.handleDeepLink(); // Cek jika ada kuis yang dishare
-                    app.router('studio'); 
-                } 
-                
-                // SKENARIO 2: BELUM LOGIN / SISWA
+                if(u && !u.isAnonymous) { app.profile.load(u.uid); await app.admin.check(u.uid); app.studio.handleDeepLink(); app.router('studio'); } 
                 else {
-                    // Cek apakah ada Auto PIN dari QR Code?
                     const autoPin = sessionStorage.getItem('auto_join_pin');
-                    
-                    if(autoPin) {
-                        // Jika ada PIN dari QR -> Langsung ke Join
-                        app.router('join');
-                        document.getElementById('input-pin').value = autoPin;
-                        
-                        // Hapus agar tidak redirect terus
-                        sessionStorage.removeItem('auto_join_pin');
-                        notify("Siap", "PIN otomatis terisi dari QR Code!", "success");
-                        
-                        // Fokus ke input nama (UX)
-                        setTimeout(() => document.getElementById('input-name').focus(), 500);
-
-                    } else if(u && u.isAnonymous){ 
-                        // Jika Siswa sudah punya sesi game sebelumnya (Rejoin)
-                        if(sessionStorage.getItem('last_pin')){ 
-                            app.student.pin = sessionStorage.getItem('last_pin'); 
-                            app.student.name = sessionStorage.getItem('last_name'); 
-                            
-                            // Cek validitas game
-                            getDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.student.pin)).then(s=>{
-                                if(s.exists() && s.data().status !== 'ended'){ 
-                                    app.student.quizData = s.data().quizData; 
-                                    app.student.myID = u.uid; 
-                                    app.router('play'); 
-                                    app.student.listen(); 
-                                } else { 
-                                    app.student.leaveGame(); 
-                                }
-                            }); 
-                        } else {
-                            app.router('join'); 
-                        }
-                    } else {
-                        // Default: Ke Landing Page
-                        app.router('landing');
-                    }
+                    if(autoPin) { app.router('join'); document.getElementById('input-pin').value = autoPin; sessionStorage.removeItem('auto_join_pin'); notify("Siap", "PIN otomatis terisi dari QR Code!", "success"); setTimeout(() => document.getElementById('input-name').focus(), 500); } 
+                    else if(u && u.isAnonymous){ 
+                        if(sessionStorage.getItem('last_pin')){ app.student.pin = sessionStorage.getItem('last_pin'); app.student.name = sessionStorage.getItem('last_name'); getDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.student.pin)).then(s=>{ if(s.exists() && s.data().status !== 'ended'){ app.student.quizData = s.data().quizData; app.student.myID = u.uid; app.router('play'); app.student.listen(); } else { app.student.leaveGame(); } }); } 
+                        else { app.router('join'); }
+                    } else { app.router('landing'); }
                 }
             }); 
-        }, 
-        
+        },
         toggleMode:(m)=>{
             const form = document.getElementById('auth-form'); form.dataset.mode = m; document.getElementById('auth-submit-btn').innerText = m==='login' ? "Masuk Studio" : "Daftar Akun"; 
             document.getElementById('tab-login').className = m==='login' ? "text-white font-bold border-b-2 border-white transition" : "text-gray-400 hover:text-white transition"; document.getElementById('tab-register').className = m==='register' ? "text-white font-bold border-b-2 border-white transition" : "text-gray-400 hover:text-white transition";
@@ -2305,385 +2051,89 @@ reset: () => {
         googleLogin:async()=>{ try { const res = await signInWithPopup(auth,new GoogleAuthProvider()); const user = res.user; const docRef = doc(db, `artifacts/${appInfo.id}/users`, user.uid); const docSnap = await getDoc(docRef); if (!docSnap.exists()) { await setDoc(docRef, { name: user.displayName, email: user.email, photoURL: user.photoURL, school: "", role: "", createdAt: serverTimestamp() }); } } catch(e) { handleError(e); } }, 
         logout:async()=>{ Swal.fire({ title: 'Keluar?', text: "Sesi Anda akan diakhiri.", icon: 'question', showCancelButton: true, confirmButtonText: 'Ya, Keluar' }).then(async (result) => { if (result.isConfirmed) { await signOut(auth); sessionStorage.clear(); app.router('landing'); } }); } 
     },
+
     studio: {
-        activeTab: 'my',
-        selectedHistory: new Set(),
-        listener: null, // Penampung listener aktif (Anti Memory Leak)
-
+        activeTab: 'my', selectedHistory: new Set(), listener: null,
         init: () => { app.studio.loadQuizzes(); },
-        
-        // Fungsi pembersih listener (PENTING)
-        cleanup: () => {
-            if (app.studio.listener) {
-                app.studio.listener(); // Unsubscribe firebase listener
-                app.studio.listener = null;
-                console.log("Listener dibersihkan.");
-            }
-        },
-
+        cleanup: () => { if (app.studio.listener) { app.studio.listener(); app.studio.listener = null; } },
         switchTab: (tab) => {
-            app.studio.cleanup(); // Matikan listener tab sebelumnya
-            app.studio.activeTab = tab;
+            app.studio.cleanup(); app.studio.activeTab = tab;
             document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
             document.getElementById(tab === 'my' ? 'tab-my-quiz' : tab === 'library' ? 'tab-library' : 'tab-history').classList.add('active');
             document.getElementById('library-filters').classList.toggle('hidden', tab !== 'library');
-            
-            app.studio.selectedHistory.clear();
-            app.studio.loadQuizzes();
+            app.studio.selectedHistory.clear(); app.studio.loadQuizzes();
         },
-
-        // ... (Fitur History Selection tetap sama, bisa copy paste dari kode lama bagian toggleSelectAllHistory sampai deleteSelectedHistory) ...
-        // Agar hemat tempat, asumsikan fungsi toggleSelectAllHistory, updateHistorySelection, updateDeleteBtnState, deleteSelectedHistory TIDAK BERUBAH.
-        // Copy paste 4 fungsi itu kesini ya.
-        
-        // --- FITUR BARU: SELEKSI RIWAYAT ---
-        toggleSelectAllHistory: (checkbox) => {
-            const allChecks = document.querySelectorAll('.hist-check');
-            if (checkbox.checked) {
-                allChecks.forEach(c => { c.checked = true; app.studio.selectedHistory.add(c.value); });
-            } else {
-                allChecks.forEach(c => { c.checked = false; });
-                app.studio.selectedHistory.clear();
-            }
-            app.studio.updateDeleteBtnState();
-        },
-
-        updateHistorySelection: (e) => {
-            e.stopPropagation();
-            const checkbox = e.target;
-            if (checkbox.checked) app.studio.selectedHistory.add(checkbox.value);
-            else {
-                app.studio.selectedHistory.delete(checkbox.value);
-                const selectAllBox = document.getElementById('select-all-hist');
-                if(selectAllBox) selectAllBox.checked = false;
-            }
-            app.studio.updateDeleteBtnState();
-        },
-
-        updateDeleteBtnState: () => {
-            const count = app.studio.selectedHistory.size;
-            const btn = document.getElementById('btn-del-hist');
-            const countSpan = document.getElementById('hist-sel-count');
-            if(btn && countSpan) {
-                countSpan.innerText = count;
-                btn.disabled = count === 0;
-                if (count > 0) btn.classList.remove('opacity-50', 'cursor-not-allowed');
-                else btn.classList.add('opacity-50', 'cursor-not-allowed');
-            }
-        },
-
-        deleteSelectedHistory: async () => {
-            const ids = Array.from(app.studio.selectedHistory);
-            if (ids.length === 0) return;
-            Swal.fire({ title: 'Hapus Riwayat?', text: `Menghapus ${ids.length} data.`, icon: 'warning', showCancelButton: true, confirmButtonText: 'Ya' }).then(async (result) => {
-                if (result.isConfirmed) {
-                    try {
-                        const batch = writeBatch(db);
-                        ids.forEach(id => { batch.delete(doc(db, `artifacts/${appInfo.id}/users/${app.user.uid}/history`, id)); });
-                        await batch.commit();
-                        app.studio.selectedHistory.clear();
-                        notify("Terhapus", "Riwayat dibersihkan.", "success");
-                    } catch (e) { handleError(e); }
-                }
-            });
-        },
-
+        toggleSelectAllHistory: (checkbox) => { const allChecks = document.querySelectorAll('.hist-check'); if (checkbox.checked) { allChecks.forEach(c => { c.checked = true; app.studio.selectedHistory.add(c.value); }); } else { allChecks.forEach(c => { c.checked = false; }); app.studio.selectedHistory.clear(); } app.studio.updateDeleteBtnState(); },
+        updateHistorySelection: (e) => { e.stopPropagation(); const checkbox = e.target; if (checkbox.checked) app.studio.selectedHistory.add(checkbox.value); else { app.studio.selectedHistory.delete(checkbox.value); const selectAllBox = document.getElementById('select-all-hist'); if(selectAllBox) selectAllBox.checked = false; } app.studio.updateDeleteBtnState(); },
+        updateDeleteBtnState: () => { const count = app.studio.selectedHistory.size; const btn = document.getElementById('btn-del-hist'); const countSpan = document.getElementById('hist-sel-count'); if(btn && countSpan) { countSpan.innerText = count; btn.disabled = count === 0; if (count > 0) btn.classList.remove('opacity-50', 'cursor-not-allowed'); else btn.classList.add('opacity-50', 'cursor-not-allowed'); } },
+        deleteSelectedHistory: async () => { const ids = Array.from(app.studio.selectedHistory); if (ids.length === 0) return; Swal.fire({ title: 'Hapus Riwayat?', text: `Menghapus ${ids.length} data.`, icon: 'warning', showCancelButton: true, confirmButtonText: 'Ya' }).then(async (result) => { if (result.isConfirmed) { try { const batch = writeBatch(db); ids.forEach(id => { batch.delete(doc(db, `artifacts/${appInfo.id}/users/${app.user.uid}/history`, id)); }); await batch.commit(); app.studio.selectedHistory.clear(); notify("Terhapus", "Riwayat dibersihkan.", "success"); } catch (e) { handleError(e); } } }); },
         loadQuizzes: () => {
-            app.studio.cleanup(); // Pastikan bersih sebelum load baru
-            const list = document.getElementById('quiz-list'); 
-            list.innerHTML = '<div class="loader"></div>';
-            
-            // --- HISTORY ---
+            app.studio.cleanup(); const list = document.getElementById('quiz-list'); list.innerHTML = '<div class="loader"></div>';
             if (app.studio.activeTab === 'history') {
                 const ref = query(collection(db, `artifacts/${appInfo.id}/users/${app.user.uid}/history`), orderBy('playedAt', 'desc'));
-                // SIMPAN UNSUBSCRIBE FUNCTION KE VARIABLE LISTENER
                 app.studio.listener = onSnapshot(ref, s => {
                     let controlsHtml = `<div class="col-span-full glass-panel p-4 mb-4 flex justify-between items-center sticky top-0 z-10 bg-[#1a1a2e]/90 backdrop-blur border-b border-gray-700"><div class="flex items-center gap-3"><input type="checkbox" id="select-all-hist" class="w-5 h-5 accent-blue-500 cursor-pointer" onchange="app.studio.toggleSelectAllHistory(this)"><label for="select-all-hist" class="text-sm font-bold text-gray-300 cursor-pointer select-none">Pilih Semua</label></div><button onclick="app.studio.deleteSelectedHistory()" id="btn-del-hist" disabled class="bg-red-500/20 text-red-400 border border-red-500/50 px-4 py-2 rounded-lg text-xs font-bold hover:bg-red-500 hover:text-white transition flex items-center gap-2 opacity-50 cursor-not-allowed"><i class="fa-solid fa-trash"></i> Hapus (<span id="hist-sel-count">0</span>)</button></div>`;
                     if (s.empty) { list.innerHTML = '<p class="col-span-full text-center text-gray-400 py-10">Belum ada riwayat game.</p>'; return; }
                     let gridHtml = ''; 
-                    s.forEach(doc => { 
-                        const h = doc.data(); 
-                        // VALIDASI NULL/UNDEFINED (?.)
-                        const date = h.playedAt ? h.playedAt.toDate().toLocaleDateString() : '-'; 
-                        const isChecked = app.studio.selectedHistory.has(doc.id) ? 'checked' : ''; 
-                        gridHtml += `<div class="glass-panel p-6 flex flex-col justify-between h-auto hover:bg-white/5 transition border-l-4 border-blue-500 relative group"><div class="absolute top-4 right-4 z-20"><input type="checkbox" class="hist-check w-6 h-6 accent-blue-500 cursor-pointer shadow-lg" value="${doc.id}" ${isChecked} onclick="app.studio.updateHistorySelection(event)"></div><div class="cursor-pointer" onclick="app.studio.viewHistoryDetail('${doc.id}')"><div><div class="text-xs text-gray-400 mb-2">${date} • ${h.mode === 'monster' ? '👹 Boss Raid' : '👑 Classic'}</div><h3 class="font-bold text-xl mb-2 pr-8">${h.title || 'Tanpa Judul'}</h3><div class="flex gap-4 text-sm text-gray-300"><span><i class="fa-solid fa-users"></i> ${h.players || 0} Pemain</span><span><i class="fa-solid fa-trophy"></i> 1st: ${h.winner || '-'}</span></div></div></div></div>`; 
-                    });
+                    s.forEach(doc => { const h = doc.data(); const date = h.playedAt ? h.playedAt.toDate().toLocaleDateString() : '-'; const isChecked = app.studio.selectedHistory.has(doc.id) ? 'checked' : ''; gridHtml += `<div class="glass-panel p-6 flex flex-col justify-between h-auto hover:bg-white/5 transition border-l-4 border-blue-500 relative group"><div class="absolute top-4 right-4 z-20"><input type="checkbox" class="hist-check w-6 h-6 accent-blue-500 cursor-pointer shadow-lg" value="${doc.id}" ${isChecked} onclick="app.studio.updateHistorySelection(event)"></div><div class="cursor-pointer" onclick="app.studio.viewHistoryDetail('${doc.id}')"><div><div class="text-xs text-gray-400 mb-2">${date} • ${h.mode === 'monster' ? '👹 Boss Raid' : '👑 Classic'}</div><h3 class="font-bold text-xl mb-2 pr-8">${h.title || 'Tanpa Judul'}</h3><div class="flex gap-4 text-sm text-gray-300"><span><i class="fa-solid fa-users"></i> ${h.players || 0} Pemain</span><span><i class="fa-solid fa-trophy"></i> 1st: ${h.winner || '-'}</span></div></div></div></div>`; });
                     list.innerHTML = controlsHtml + gridHtml;
-                }); 
-                return;
+                }); return;
             }
-
-            // --- MY QUIZ & LIBRARY ---
-            let ref; 
-            if (app.studio.activeTab === 'my') ref = query(collection(db, `artifacts/${appInfo.id}/users/${app.user.uid}/quizzes`), orderBy('updatedAt', 'desc')); 
-            else ref = query(collection(db, `artifacts/${appInfo.id}/public/data/library`), orderBy('createdAt', 'desc'));
-            
-            // SIMPAN UNSUBSCRIBE FUNCTION
+            let ref; if (app.studio.activeTab === 'my') ref = query(collection(db, `artifacts/${appInfo.id}/users/${app.user.uid}/quizzes`), orderBy('updatedAt', 'desc')); else ref = query(collection(db, `artifacts/${appInfo.id}/public/data/library`), orderBy('createdAt', 'desc'));
             app.studio.listener = onSnapshot(ref, s => {
                 let html = ''; let docs = []; s.forEach(d => docs.push({id: d.id, ...d.data()}));
-                
-                if(app.studio.activeTab === 'library') { 
-                    const level = document.getElementById('lib-filter-level').value; 
-                    const subj = document.getElementById('lib-filter-subject').value; 
-                    if(level !== 'all') docs = docs.filter(d => d.level === level);
-                    if(subj !== 'all') docs = docs.filter(d => d.subject === subj);
-                }
-
+                if(app.studio.activeTab === 'library') { const level = document.getElementById('lib-filter-level').value; const subj = document.getElementById('lib-filter-subject').value; if(level !== 'all') docs = docs.filter(d => d.level === level); if(subj !== 'all') docs = docs.filter(d => d.subject === subj); }
                 if (docs.length === 0) { list.innerHTML = '<p class="col-span-full text-center text-gray-400 py-10">Tidak ada kuis ditemukan.</p>'; return; }
-                
-                docs.forEach(d => {
-                    let btns = '';
-                    if (app.studio.activeTab === 'my') { 
-                        btns = `<button onclick="app.studio.edit('${d.id}')" class="bg-white/10 p-2 rounded hover:bg-white/20 text-blue-300"><i class="fa-solid fa-pen"></i></button><button onclick="app.host.setup('${d.id}')" class="btn-primary flex-1 text-sm py-2 shadow-lg">MAIN <i class="fa-solid fa-play ml-1"></i></button><button onclick="app.studio.delete('${d.id}')" class="bg-red-500/20 p-2 rounded hover:bg-red-500 text-red-200"><i class="fa-solid fa-trash"></i></button>`; 
-                        if (!d.isPublished) btns += `<button onclick="app.studio.publishFromCard('${d.id}')" class="bg-blue-500/20 p-2 rounded hover:bg-blue-500 text-blue-200 ml-1" title="Publikasikan"><i class="fa-solid fa-globe"></i></button>`; 
-                    } 
-                    else { 
-                        btns = `<div class="flex gap-1 w-full"><button onclick="app.studio.copyFromLibrary('${d.id}')" class="btn-primary flex-1 text-sm py-2">Salin 📥</button><button onclick="app.studio.shareQuiz('${d.id}', '${d.title}')" class="bg-blue-500/20 px-3 rounded hover:bg-blue-500 hover:text-white text-blue-300 transition" title="Bagikan"><i class="fa-solid fa-share-nodes"></i></button><button onclick="app.studio.reportQuiz('${d.id}')" class="bg-red-500/10 px-3 rounded hover:bg-red-500 hover:text-white text-red-400 transition" title="Laporkan"><i class="fa-solid fa-flag"></i></button></div>`; 
-                    }
-                    // VALIDASI NULL/UNDEFINED (?.)
-                    html += `<div class="glass-panel p-6 flex flex-col justify-between h-56 hover:bg-white/5 transition border-l-4 border-purple-500"><div><h3 class="font-bold text-xl line-clamp-2 mb-2">${d.title || 'Tanpa Judul'}</h3><div class="flex flex-wrap gap-2 text-xs text-gray-400"><span class="bg-white/10 px-2 py-1 rounded">${d.questions?.length||0} Soal</span>${d.level ? `<span class="bg-white/10 px-2 py-1 rounded">${d.level}</span>` : ''}${d.subject ? `<span class="bg-white/10 px-2 py-1 rounded">${d.subject}</span>` : ''}</div>${d.author ? `<div class="text-xs text-blue-300 mt-2">by ${d.author}</div>` : ''}</div><div class="flex gap-2 mt-4">${btns}</div></div>`;
-                });
+                docs.forEach(d => { let btns = ''; if (app.studio.activeTab === 'my') { btns = `<button onclick="app.studio.edit('${d.id}')" class="bg-white/10 p-2 rounded hover:bg-white/20 text-blue-300"><i class="fa-solid fa-pen"></i></button><button onclick="app.host.setup('${d.id}')" class="btn-primary flex-1 text-sm py-2 shadow-lg">MAIN <i class="fa-solid fa-play ml-1"></i></button><button onclick="app.studio.delete('${d.id}')" class="bg-red-500/20 p-2 rounded hover:bg-red-500 text-red-200"><i class="fa-solid fa-trash"></i></button>`; if (!d.isPublished) btns += `<button onclick="app.studio.publishFromCard('${d.id}')" class="bg-blue-500/20 p-2 rounded hover:bg-blue-500 text-blue-200 ml-1" title="Publikasikan"><i class="fa-solid fa-globe"></i></button>`; } else { btns = `<div class="flex gap-1 w-full"><button onclick="app.studio.copyFromLibrary('${d.id}')" class="btn-primary flex-1 text-sm py-2">Salin 📥</button><button onclick="app.studio.shareQuiz('${d.id}', '${d.title}')" class="bg-blue-500/20 px-3 rounded hover:bg-blue-500 hover:text-white text-blue-300 transition" title="Bagikan"><i class="fa-solid fa-share-nodes"></i></button><button onclick="app.studio.reportQuiz('${d.id}')" class="bg-red-500/10 px-3 rounded hover:bg-red-500 hover:text-white text-red-400 transition" title="Laporkan"><i class="fa-solid fa-flag"></i></button></div>`; } html += `<div class="glass-panel p-6 flex flex-col justify-between h-56 hover:bg-white/5 transition border-l-4 border-purple-500"><div><h3 class="font-bold text-xl line-clamp-2 mb-2">${d.title || 'Tanpa Judul'}</h3><div class="flex flex-wrap gap-2 text-xs text-gray-400"><span class="bg-white/10 px-2 py-1 rounded">${d.questions?.length||0} Soal</span>${d.level ? `<span class="bg-white/10 px-2 py-1 rounded">${d.level}</span>` : ''}${d.subject ? `<span class="bg-white/10 px-2 py-1 rounded">${d.subject}</span>` : ''}</div>${d.author ? `<div class="text-xs text-blue-300 mt-2">by ${d.author}</div>` : ''}</div><div class="flex gap-2 mt-4">${btns}</div></div>`; });
                 list.innerHTML = html;
             });
         },
-viewHistoryDetail: async (id) => { 
+        viewHistoryDetail: async (id) => { 
             const docSnap = await getDoc(doc(db, `artifacts/${appInfo.id}/users/${app.user.uid}/history`, id)); 
-            if (!docSnap.exists()) return; 
-            const h = docSnap.data(); 
-            const container = document.getElementById('history-detail-content'); 
-            
-            // TOMBOL DOWNLOAD (BARU)
-            const downloadBtns = `
-                <div class="flex gap-2 mt-2 md:mt-0">
-                    <button id="btn-dl-pdf" onclick="app.studio.downloadReport('${id}', 'pdf')" class="bg-red-500 hover:bg-red-600 text-white text-xs px-3 py-2 rounded flex items-center gap-2 transition">
-                        <i class="fa-solid fa-file-pdf"></i> PDF
-                    </button>
-                    <button id="btn-dl-xlsx" onclick="app.studio.downloadReport('${id}', 'xlsx')" class="bg-green-600 hover:bg-green-700 text-white text-xs px-3 py-2 rounded flex items-center gap-2 transition">
-                        <i class="fa-solid fa-file-excel"></i> Excel
-                    </button>
-                </div>
-            `;
-
-            let html = `
-                <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 border-b border-gray-700 pb-4">
-                    <div>
-                        <h3 class="text-xl font-bold text-white">${h.title || 'Tanpa Judul'}</h3>
-                        <p class="text-gray-400 text-xs mt-1">
-                            <i class="fa-regular fa-clock mr-1"></i> ${h.playedAt ? h.playedAt.toDate().toLocaleString() : '-'} 
-                            • <i class="fa-solid fa-gamepad ml-2 mr-1"></i> ${h.mode === 'monster' ? 'Boss Raid' : 'Classic'}
-                        </p>
-                    </div>
-                    ${downloadBtns}
-                </div>
-                
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                    <div class="glass-panel p-4 bg-white/5">
-                        <p class="text-[10px] uppercase text-gray-400 tracking-widest">Juara 1</p>
-                        <p class="text-2xl font-black text-yellow-400">🏆 ${h.winner || '-'}</p>
-                    </div>
-                    <div class="glass-panel p-4 bg-white/5">
-                        <p class="text-[10px] uppercase text-gray-400 tracking-widest">Total Peserta</p>
-                        <p class="text-2xl font-black text-blue-400">👥 ${h.players || 0}</p>
-                    </div>
-                </div>
-
-                <h4 class="font-bold text-sm text-gray-300 mb-2 mt-6">Papan Peringkat</h4>
-                <div class="overflow-y-auto max-h-64 rounded-lg border border-gray-700">
-                    <table class="w-full text-sm text-left">
-                        <thead class="text-xs text-gray-400 uppercase bg-black/40 sticky top-0 backdrop-blur">
-                            <tr><th class="px-4 py-3">#</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3 text-right">Skor</th></tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-700">`; 
-            
-            if (h.playerData && h.playerData.length > 0) { 
-                h.playerData.forEach((p, i) => { 
-                    html += `<tr class="hover:bg-white/5 transition"><td class="px-4 py-2 text-gray-500 font-mono">${i+1}</td><td class="px-4 py-2 font-bold text-white">${p.name || 'Anonim'}</td><td class="px-4 py-2 text-right text-yellow-400 font-mono">${p.score || 0}</td></tr>`; 
-                }); 
-            } else { 
-                html += `<tr><td colspan="3" class="px-4 py-8 text-center text-gray-500 italic">Data pemain tidak tersedia.</td></tr>`; 
-            } 
-            html += `</tbody></table></div>`; 
-            
-            container.innerHTML = html; 
-            document.getElementById('modal-history').classList.add('open'); 
+            if (!docSnap.exists()) return; const h = docSnap.data(); const container = document.getElementById('history-detail-content'); 
+            const downloadBtns = `<div class="flex gap-2 mt-2 md:mt-0"><button id="btn-dl-pdf" onclick="app.studio.downloadReport('${id}', 'pdf')" class="bg-red-500 hover:bg-red-600 text-white text-xs px-3 py-2 rounded flex items-center gap-2 transition"><i class="fa-solid fa-file-pdf"></i> PDF</button><button id="btn-dl-xlsx" onclick="app.studio.downloadReport('${id}', 'xlsx')" class="bg-green-600 hover:bg-green-700 text-white text-xs px-3 py-2 rounded flex items-center gap-2 transition"><i class="fa-solid fa-file-excel"></i> Excel</button></div>`;
+            let html = `<div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 border-b border-gray-700 pb-4"><div><h3 class="text-xl font-bold text-white">${h.title || 'Tanpa Judul'}</h3><p class="text-gray-400 text-xs mt-1"><i class="fa-regular fa-clock mr-1"></i> ${h.playedAt ? h.playedAt.toDate().toLocaleString() : '-'} • <i class="fa-solid fa-gamepad ml-2 mr-1"></i> ${h.mode === 'monster' ? 'Boss Raid' : 'Classic'}</p></div>${downloadBtns}</div><div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4"><div class="glass-panel p-4 bg-white/5"><p class="text-[10px] uppercase text-gray-400 tracking-widest">Juara 1</p><p class="text-2xl font-black text-yellow-400">🏆 ${h.winner || '-'}</p></div><div class="glass-panel p-4 bg-white/5"><p class="text-[10px] uppercase text-gray-400 tracking-widest">Total Peserta</p><p class="text-2xl font-black text-blue-400">👥 ${h.players || 0}</p></div></div><h4 class="font-bold text-sm text-gray-300 mb-2 mt-6">Papan Peringkat</h4><div class="overflow-y-auto max-h-64 rounded-lg border border-gray-700"><table class="w-full text-sm text-left"><thead class="text-xs text-gray-400 uppercase bg-black/40 sticky top-0 backdrop-blur"><tr><th class="px-4 py-3">#</th><th class="px-4 py-3">Nama</th><th class="px-4 py-3 text-right">Skor</th></tr></thead><tbody class="divide-y divide-gray-700">`; 
+            if (h.playerData && h.playerData.length > 0) { h.playerData.forEach((p, i) => { html += `<tr class="hover:bg-white/5 transition"><td class="px-4 py-2 text-gray-500 font-mono">${i+1}</td><td class="px-4 py-2 font-bold text-white">${p.name || 'Anonim'}</td><td class="px-4 py-2 text-right text-yellow-400 font-mono">${p.score || 0}</td></tr>`; }); } else { html += `<tr><td colspan="3" class="px-4 py-8 text-center text-gray-500 italic">Data pemain tidak tersedia.</td></tr>`; } 
+            html += `</tbody></table></div>`; container.innerHTML = html; document.getElementById('modal-history').classList.add('open'); 
         },
-        // --- FIX CSV IMPORT with PAPAPARSE ---
-       importCSV: (input) => { 
-            const file = input.files[0]; 
-            if (!file) return; 
-            
+        importCSV: (input) => { 
+            const file = input.files[0]; if (!file) return; 
+            if (file.size > 5 * 1024 * 1024) { notify("File Terlalu Besar", `Maksimal 5MB.`, "error"); input.value = ''; return; }
             Papa.parse(file, {
-                header: true, 
-                skipEmptyLines: true,
-                // FITUR BARU: Deteksi otomatis delimiter (Excel Indo pakai titik koma, US pakai koma)
-                delimiter: "", 
-                // FITUR BARU: Bersihkan header dari karakter aneh (BOM) dan spasi
-                transformHeader: (h) => h.trim().toLowerCase().replace(/[^\w\s]/gi, ''), 
-                
+                header: true, skipEmptyLines: true, delimiter: "", transformHeader: (h) => h.trim().toLowerCase().replace(/[^\w\s]/gi, ''), 
                 complete: function(results) {
-                    if (results.errors.length > 0 && results.data.length === 0) {
-                        console.error("CSV Errors:", results.errors);
-                        notify("Gagal", "Format file tidak terbaca. Pastikan format CSV (Comma Delimited).", "error");
-                        return;
-                    }
-                    
-                    let count = 0;
-                    results.data.forEach(row => {
-                        // Logika pencarian kolom yang lebih fleksibel
-                        // Kita cari key yang MENGANDUNG kata kunci, bukan match persis
-                        const keys = Object.keys(row);
-                        
-                        const findVal = (keyword) => {
-                            const key = keys.find(k => k.includes(keyword));
-                            return key ? row[key] : null;
-                        };
-
-                        // Cari kolom 'tanya' atau 'soal' atau 'pertanyaan'
-                        const text = findVal('tanya') || findVal('soal') || findVal('quest') || row[0]; // Fallback ke index 0 jika header gagal
-                        
-                        // Cari opsi
-                        const ops = [
-                            findVal('opsia') || findVal('opsi a') || row[1],
-                            findVal('opsib') || findVal('opsi b') || row[2],
-                            findVal('opsic') || findVal('opsi c') || row[3],
-                            findVal('opsid') || findVal('opsi d') || row[4]
-                        ];
-
-                        // Cari jawaban
-                        let rawKey = findVal('jawab') || findVal('ben') || findVal('correct') || row[5];
-                        let correctIdx = -1;
-                        
-                        if(rawKey) {
-                            rawKey = String(rawKey).trim().toUpperCase();
-                            if(['1','A','A.'].some(x => rawKey.includes(x))) correctIdx = 0;
-                            else if(['2','B','B.'].some(x => rawKey.includes(x))) correctIdx = 1;
-                            else if(['3','C','C.'].some(x => rawKey.includes(x))) correctIdx = 2;
-                            else if(['4','D','D.'].some(x => rawKey.includes(x))) correctIdx = 3;
-                        }
-
-                        // Validasi: Soal ada, Opsi lengkap, Kunci ada
-                        if (text && ops.every(o => o) && correctIdx !== -1) {
-                            app.studio.renderQuestionItem({
-                                type: 'multiple_choice',
-                                text: text,
-                                options: ops,
-                                correctIndex: correctIdx
-                            });
-                            count++;
-                        }
+                    if (results.errors.length > 0 && results.data.length === 0) { notify("Gagal", "Format file tidak terbaca.", "error"); return; }
+                    let count = 0; results.data.forEach(row => {
+                        const keys = Object.keys(row); const findVal = (keyword) => { const key = keys.find(k => k.includes(keyword)); return key ? row[key] : null; };
+                        const text = findVal('tanya') || findVal('soal') || findVal('quest') || row[0];
+                        const ops = [findVal('opsia') || findVal('opsi a') || row[1], findVal('opsib') || findVal('opsi b') || row[2], findVal('opsic') || findVal('opsi c') || row[3], findVal('opsid') || findVal('opsi d') || row[4]];
+                        let rawKey = findVal('jawab') || findVal('ben') || findVal('correct') || row[5]; let correctIdx = -1;
+                        if(rawKey) { rawKey = String(rawKey).trim().toUpperCase(); if(['1','A','A.'].some(x => rawKey.includes(x))) correctIdx = 0; else if(['2','B','B.'].some(x => rawKey.includes(x))) correctIdx = 1; else if(['3','C','C.'].some(x => rawKey.includes(x))) correctIdx = 2; else if(['4','D','D.'].some(x => rawKey.includes(x))) correctIdx = 3; }
+                        if (text && ops.every(o => o) && correctIdx !== -1) { app.studio.renderQuestionItem({ type: 'multiple_choice', text: text, options: ops, correctIndex: correctIdx }); count++; }
                     });
-
-                    if(count === 0) {
-                        console.log("Debug Row 1:", results.data[0]); // Cek konsol buat debug
-                        notify("Gagal", "Tidak ada soal valid. Cek apakah header kolom sudah benar (Pertanyaan, Opsi A, ...)", "warning");
-                    }
-                    else notify("Sukses", `Berhasil impor ${count} soal dari Excel!`, "success");
-                    input.value = '';
+                    if(count === 0) notify("Gagal", "Tidak ada soal valid. Cek header.", "warning"); else notify("Sukses", `Berhasil impor ${count} soal!`, "success"); input.value = '';
                 }
             });
         },
         downloadTemplate: (e) => { e.stopPropagation(); const csvContent = "data:text/csv;charset=utf-8,Pertanyaan,Opsi A,Opsi B,Opsi C,Opsi D,Jawaban Benar (1/2/3/4)\nSiapa Presiden Pertama RI?,Soekarno,Hatta,Habibie,Jokowi,1"; const encodedUri = encodeURI(csvContent); const link = document.createElement("a"); link.setAttribute("href", encodedUri); link.setAttribute("download", "quizzy_template.csv"); document.body.appendChild(link); link.click(); document.body.removeChild(link); },
-       // --- FITUR REPORT GENERATOR (PDF & EXCEL) ---
         downloadReport: async (historyId, type) => {
-            const btn = document.getElementById(`btn-dl-${type}`);
-            const originalText = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
-            btn.disabled = true;
-
+            const btn = document.getElementById(`btn-dl-${type}`); const originalText = btn.innerHTML; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>'; btn.disabled = true;
             try {
-                const snap = await getDoc(doc(db, `artifacts/${appInfo.id}/users/${app.user.uid}/history`, historyId));
-                if (!snap.exists()) throw "Data tidak ditemukan";
-                const h = snap.data();
-                const dateStr = h.playedAt ? h.playedAt.toDate().toLocaleDateString() + ' ' + h.playedAt.toDate().toLocaleTimeString() : '-';
-
-                // DATA 1: DAFTAR NILAI
-                const rankingData = (h.playerData || []).map((p, i) => ({
-                    Rank: i + 1,
-                    Nama: p.name,
-                    Skor: p.score
-                }));
-
-                // DATA 2: ANALISIS SOAL (Jika ada)
-                const analysisData = (h.analysisData || []).map(a => ({
-                    No: a.qNo,
-                    Soal: a.question,
-                    Tipe: a.type,
-                    Benar: a.correct,
-                    Salah: a.wrong,
-                    Akurasi: a.accuracy + '%'
-                }));
-
+                const snap = await getDoc(doc(db, `artifacts/${appInfo.id}/users/${app.user.uid}/history`, historyId)); if (!snap.exists()) throw "Data tidak ditemukan"; const h = snap.data(); const dateStr = h.playedAt ? h.playedAt.toDate().toLocaleDateString() + ' ' + h.playedAt.toDate().toLocaleTimeString() : '-';
+                const rankingData = (h.playerData || []).map((p, i) => ({ Rank: i + 1, Nama: p.name, Skor: p.score }));
+                const analysisData = (h.analysisData || []).map(a => ({ No: a.qNo, Soal: a.question, Tipe: a.type, Benar: a.correct, Salah: a.wrong, Akurasi: a.accuracy + '%' }));
                 if (type === 'xlsx') {
-                    // EXCEL: Buat Workbook dengan 2 Sheet
-                    const wb = XLSX.utils.book_new();
-                    
-                    // Sheet 1: Nilai
-                    const ws1 = XLSX.utils.json_to_sheet(rankingData);
-                    XLSX.utils.book_append_sheet(wb, ws1, "Daftar Nilai");
-
-                    // Sheet 2: Analisis (Kalau ada datanya)
-                    if (analysisData.length > 0) {
-                        const ws2 = XLSX.utils.json_to_sheet(analysisData);
-                        XLSX.utils.book_append_sheet(wb, ws2, "Analisis Soal");
-                    }
-
+                    const wb = XLSX.utils.book_new(); const ws1 = XLSX.utils.json_to_sheet(rankingData); XLSX.utils.book_append_sheet(wb, ws1, "Daftar Nilai");
+                    if (analysisData.length > 0) { const ws2 = XLSX.utils.json_to_sheet(analysisData); XLSX.utils.book_append_sheet(wb, ws2, "Analisis Soal"); }
                     XLSX.writeFile(wb, `Laporan_Quizzy_${h.title.replace(/\s+/g, '_')}.xlsx`);
-
                 } else if (type === 'pdf') {
-                    // PDF: Pake jsPDF + AutoTable
-                    const { jsPDF } = window.jspdf;
-                    const doc = new jsPDF();
-
-                    // Header
-                    doc.setFontSize(18);
-                    doc.text("Laporan Hasil Kuis", 14, 20);
-                    doc.setFontSize(11);
-                    doc.text(`Judul: ${h.title}`, 14, 30);
-                    doc.text(`Tanggal: ${dateStr}`, 14, 36);
-                    doc.text(`Total Peserta: ${h.players}`, 14, 42);
-
-                    // Tabel 1: Peringkat
-                    doc.text("1. Peringkat & Skor", 14, 52);
-                    doc.autoTable({
-                        startY: 56,
-                        head: [['Rank', 'Nama Siswa', 'Skor Akhir']],
-                        body: rankingData.map(r => [r.Rank, r.Nama, r.Skor]),
-                        theme: 'grid',
-                        headStyles: { fillColor: [106, 17, 203] } // Warna ungu Quizzy
-                    });
-
-                    // Tabel 2: Analisis (Jika ada)
-                    if (analysisData.length > 0) {
-                        let finalY = doc.lastAutoTable.finalY + 15;
-                        doc.text("2. Analisis Butir Soal", 14, finalY);
-                        doc.autoTable({
-                            startY: finalY + 4,
-                            head: [['No', 'Soal', 'Benar', 'Salah', 'Akurasi']],
-                            body: analysisData.map(a => [a.No, a.Soal.substring(0, 50) + '...', a.Benar, a.Salah, a.Akurasi]),
-                            theme: 'striped'
-                        });
-                    }
-
-                    // Footer
-                    const pageCount = doc.internal.getNumberOfPages();
-                    for(let i = 1; i <= pageCount; i++) {
-                        doc.setPage(i);
-                        doc.setFontSize(8);
-                        doc.text('Dicetak otomatis oleh Quizzy Studio', 14, doc.internal.pageSize.height - 10);
-                    }
-
+                    const { jsPDF } = window.jspdf; const doc = new jsPDF();
+                    doc.setFontSize(18); doc.text("Laporan Hasil Kuis", 14, 20); doc.setFontSize(11); doc.text(`Judul: ${h.title}`, 14, 30); doc.text(`Tanggal: ${dateStr}`, 14, 36); doc.text(`Total Peserta: ${h.players}`, 14, 42);
+                    doc.text("1. Peringkat & Skor", 14, 52); doc.autoTable({ startY: 56, head: [['Rank', 'Nama Siswa', 'Skor Akhir']], body: rankingData.map(r => [r.Rank, r.Nama, r.Skor]), theme: 'grid', headStyles: { fillColor: [106, 17, 203] } });
+                    if (analysisData.length > 0) { let finalY = doc.lastAutoTable.finalY + 15; doc.text("2. Analisis Butir Soal", 14, finalY); doc.autoTable({ startY: finalY + 4, head: [['No', 'Soal', 'Benar', 'Salah', 'Akurasi']], body: analysisData.map(a => [a.No, a.Soal.substring(0, 50) + '...', a.Benar, a.Salah, a.Akurasi]), theme: 'striped' }); }
                     doc.save(`Laporan_Quizzy_${h.title.replace(/\s+/g, '_')}.pdf`);
-                }
-
-                notify("Berhasil", "Laporan berhasil diunduh!", "success");
-
-            } catch (e) {
-                console.error(e);
-                notify("Gagal", "Tidak dapat membuat laporan.", "error");
-            } finally {
-                btn.innerHTML = originalText;
-                btn.disabled = false;
-            }
+                } notify("Berhasil", "Laporan berhasil diunduh!", "success");
+            } catch (e) { console.error(e); notify("Gagal", "Tidak dapat membuat laporan.", "error"); } finally { btn.innerHTML = originalText; btn.disabled = false; }
         },
         createQuiz: () => { app.currentQuizId=null; document.getElementById('edit-title').value=''; document.getElementById('edit-questions').innerHTML=''; app.router('editor'); },
         edit: async(id) => { app.currentQuizId=id; const s=await getDoc(doc(db,`artifacts/${appInfo.id}/users/${app.user.uid}/quizzes`,id)); if(!s.exists())return; const d=s.data(); document.getElementById('edit-title').value=d.title; document.getElementById('edit-questions').innerHTML=''; d.questions.forEach(q=>app.studio.renderQuestionItem(q)); app.router('editor'); },
@@ -2692,59 +2142,24 @@ viewHistoryDetail: async (id) => {
         publishFromCard: async(id) => { Swal.fire({ title: 'Publikasikan?', text: "Kuis ini akan bisa dilihat oleh semua guru.", icon: 'info', showCancelButton: true, confirmButtonText: 'Ya, Publikasi' }).then(async(res)=>{ if(res.isConfirmed) { const s = await getDoc(doc(db, `artifacts/${appInfo.id}/users/${app.user.uid}/quizzes`, id)); const d = s.data(); await addDoc(collection(db, `artifacts/${appInfo.id}/public/data/library`), { title: d.title, questions: d.questions, level: d.level || 'UMUM', subject: d.subject || 'Umum', author: app.user.email || 'Guru Quizzy', createdAt: serverTimestamp() }); await updateDoc(doc(db, `artifacts/${appInfo.id}/users/${app.user.uid}/quizzes`, id), { isPublished: true }); notify("Berhasil", "Kuis telah publik!", "success"); } }); },
         publishToLibrary: async() => { notify("Info", "Silakan SIMPAN kuis terlebih dahulu, lalu pilih opsi publikasi.", "info"); app.studio.saveQuiz(true); },
         doPublish: async (quizId, data) => { await addDoc(collection(db, `artifacts/${appInfo.id}/public/data/library`), { title: data.title, questions: data.questions, level: data.level, subject: data.subject, author: app.user.email || 'Guru Quizzy', createdAt: serverTimestamp() }); await updateDoc(doc(db, `artifacts/${appInfo.id}/users/${app.user.uid}/quizzes`, quizId), { isPublished: true }); notify("Sukses", "Kuis berhasil dipublikasikan ke Bank Soal!", "success"); },
-        
         handleDeepLink: async () => {
-            const pendingId = sessionStorage.getItem('pending_share_id');
-            if(pendingId) {
-                sessionStorage.removeItem('pending_share_id');
-                Swal.fire({ title: 'Membuka Kuis...', text: 'Mengambil data kuis yang dibagikan.', didOpen: () => Swal.showLoading() });
-                try {
-                    const snap = await getDoc(doc(db, `artifacts/${appInfo.id}/public/data/library`, pendingId));
-                    if(snap.exists()) {
-                        Swal.fire({
-                            title: 'Kuis Ditemukan!',
-                            text: `"${snap.data()?.title}" oleh ${snap.data()?.author}. Simpan ke koleksi Anda?`,
-                            icon: 'question',
-                            showCancelButton: true,
-                            confirmButtonText: 'Ya, Simpan',
-                            cancelButtonText: 'Lihat Saja'
-                        }).then((res) => {
-                            if(res.isConfirmed) app.studio.copyFromLibrary(pendingId);
-                            else { app.studio.switchTab('library'); }
-                        });
-                    } else { notify("Gagal", "Link kuis tidak valid atau sudah dihapus.", "error"); }
-                } catch(e) { handleError(e); }
-            }
+            const pendingId = sessionStorage.getItem('pending_share_id'); if(pendingId) { sessionStorage.removeItem('pending_share_id'); Swal.fire({ title: 'Membuka Kuis...', text: 'Mengambil data kuis yang dibagikan.', didOpen: () => Swal.showLoading() }); try { const snap = await getDoc(doc(db, `artifacts/${appInfo.id}/public/data/library`, pendingId)); if(snap.exists()) { Swal.fire({ title: 'Kuis Ditemukan!', text: `"${snap.data()?.title}" oleh ${snap.data()?.author}. Simpan ke koleksi Anda?`, icon: 'question', showCancelButton: true, confirmButtonText: 'Ya, Simpan', cancelButtonText: 'Lihat Saja' }).then((res) => { if(res.isConfirmed) app.studio.copyFromLibrary(pendingId); else { app.studio.switchTab('library'); } }); } else { notify("Gagal", "Link kuis tidak valid atau sudah dihapus.", "error"); } } catch(e) { handleError(e); } }
         },
         toggleReportReason: (el) => { document.getElementById('report-desc').classList.toggle('hidden', el.value !== 'other'); },
         reportQuiz: (id) => { document.getElementById('report-quiz-id').value = id; document.getElementById('modal-report').classList.add('open'); },
         submitReport: async () => {
-            const quizId = document.getElementById('report-quiz-id').value; const reasonEl = document.querySelector('input[name="report_reason"]:checked');
-            const desc = document.getElementById('report-desc').value;
+            const quizId = document.getElementById('report-quiz-id').value; const reasonEl = document.querySelector('input[name="report_reason"]:checked'); const desc = document.getElementById('report-desc').value;
             if(!reasonEl) return notify("Error", "Pilih alasan pelaporan.", "warning");
-            try {
-                await addDoc(collection(db, `artifacts/${appInfo.id}/public/data/reports`), {
-                    quizId, reason: reasonEl.value, description: desc, reporterId: app.user.uid, reporterName: app.user.displayName, createdAt: serverTimestamp()
-                });
-                document.getElementById('modal-report').classList.remove('open'); notify("Terima Kasih", "Laporan Anda telah kami terima.", "success");
-            } catch(e) { handleError(e); }
+            try { await addDoc(collection(db, `artifacts/${appInfo.id}/public/data/reports`), { quizId, reason: reasonEl.value, description: desc, reporterId: app.user.uid, reporterName: app.user.displayName, createdAt: serverTimestamp() }); document.getElementById('modal-report').classList.remove('open'); notify("Terima Kasih", "Laporan Anda telah kami terima.", "success"); } catch(e) { handleError(e); }
         },
-        shareQuiz: (id, title) => {
-            document.getElementById('share-quiz-title').innerText = title;
-            const link = `${window.location.origin}${window.location.pathname}?share_id=${id}`;
-            document.getElementById('share-link-input').value = link;
-            document.getElementById('modal-share').classList.add('open');
-        },
+        shareQuiz: (id, title) => { document.getElementById('share-quiz-title').innerText = title; const link = `${window.location.origin}${window.location.pathname}?share_id=${id}`; document.getElementById('share-link-input').value = link; document.getElementById('modal-share').classList.add('open'); },
         doShare: (platform) => {
-            const link = document.getElementById('share-link-input').value;
-            const title = document.getElementById('share-quiz-title').innerText;
-            const text = `Ayo mainkan kuis "${title}" di Quizzy! Klik: ${link}`;
+            const link = document.getElementById('share-link-input').value; const title = document.getElementById('share-quiz-title').innerText; const text = `Ayo mainkan kuis "${title}" di Quizzy! Klik: ${link}`;
             if(platform === 'copy') { navigator.clipboard.writeText(text); notify("Tersalin", "Link berhasil disalin!", "success"); }
             else if(platform === 'wa') { window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank'); }
             else if(platform === 'fb') { window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(link)}`, '_blank'); }
             else if(platform === 'ig') { navigator.clipboard.writeText(text); notify("Link Tersalin", "Buka Instagram dan paste di Story/DM Anda.", "info"); window.open('https://instagram.com', '_blank'); }
         },
-
         addQuestionUI: (t) => app.studio.renderQuestionItem({type:t,text:'',options:t==='sequencing'?['','','','']:['','','',''],correctIndex:0}),
         renderQuestionItem: (d) => {
             const id=Date.now()+Math.random().toString(36).substr(2,5); const w=document.createElement('div'); w.className='glass-panel p-6 relative q-item border border-gray-700 hover:border-purple-500 transition'; w.dataset.type=d.type; let c='';
@@ -2760,161 +2175,104 @@ viewHistoryDetail: async (id) => {
         updateHotspotVisual: (id, val) => { const r = document.getElementById(`radius-${id}`); const img = document.getElementById(`img-${id}`); if (!r || !img) return; const rect = img.getBoundingClientRect(); if (!rect.width || !rect.height) return; const radiusPx = (val / 100) * Math.min(rect.width, rect.height); const diameterPx = radiusPx * 2; r.style.width = diameterPx + 'px'; r.style.height = diameterPx + 'px'; },
         collectQuestions: () => { return [...document.querySelectorAll('.q-item')].map(el=>{ const tp=el.dataset.type, tx=el.querySelector('.q-text').value; if(!tx)return null; const b={type:tp,text:tx}; if(tp==='hotspot'){ b.imageUrl=el.querySelector('.q-img-url').value; b.x=+el.querySelector('.q-hs-x').value; b.y=+el.querySelector('.q-hs-y').value; b.radius=+el.querySelector('.q-radius').value; } else{b.options=[...el.querySelectorAll('.q-opt')].map(i=>i.value); if(tp!=='sequencing')b.correctIndex=+el.querySelector('.q-correct:checked')?.value||0;} return b; }).filter(Boolean); },
         saveQuiz: async(offerPublish = false)=>{
-            const t=document.getElementById('edit-title').value; 
-            if(!t)return notify("Gagal", "Judul wajib diisi!", "warning");
-            
-            // LOGIKA BARU MAPEL
-            let subject = document.getElementById('edit-subject').value;
-            if(subject === 'Lainnya') {
-                const customSubject = document.getElementById('edit-custom-subject'); // PASTIKAN ID INI ADA DI HTML
-                subject = customSubject ? customSubject.value.trim() : 'Lainnya';
-            }
+            const t=document.getElementById('edit-title').value; if(!t)return notify("Gagal", "Judul wajib diisi!", "warning");
+            let subject = document.getElementById('edit-subject').value; if(subject === 'Lainnya') { const customSubject = document.getElementById('edit-custom-subject'); subject = customSubject ? customSubject.value.trim() : 'Lainnya'; }
             if(!subject) return notify("Gagal", "Silakan tulis nama mata pelajaran.", "warning");
-            // -------------------------
-
-            const q=app.studio.collectQuestions(); 
-            if(!q || q.length===0)return notify("Gagal", "Minimal harus ada 1 soal.", "warning");
-            
-            const b=document.querySelector('button[onclick="app.studio.saveQuiz()"]'); b.innerText="Saving..."; b.disabled=true;
-            const level = document.getElementById('edit-level').value; 
-            
+            const q=app.studio.collectQuestions(); if(!q || q.length===0)return notify("Gagal", "Minimal harus ada 1 soal.", "warning");
+            const b=document.querySelector('button[onclick="app.studio.saveQuiz()"]'); b.innerText="Saving..."; b.disabled=true; const level = document.getElementById('edit-level').value; 
             try{
-                const r=collection(db,`artifacts/${appInfo.id}/users/${app.user.uid}/quizzes`); 
-                const pl={title:t,questions:q,level,subject,updatedAt:serverTimestamp()}; 
-                let savedId = app.currentQuizId;
-                if(app.currentQuizId) { await setDoc(doc(r,app.currentQuizId),pl,{merge:true}); } 
-                else { pl.createdAt=serverTimestamp(); const ref = await addDoc(r,pl); savedId = ref.id; }
-                if(offerPublish) { await app.studio.doPublish(savedId, pl); } 
-                else { Swal.fire({ title: 'Tersimpan!', text: "Publikasikan ke Bank Soal agar guru lain bisa lihat?", icon: 'success', showCancelButton: true, confirmButtonText: 'Ya, Publikasikan', cancelButtonText: 'Nanti saja' }).then(res=>{ if(res.isConfirmed) app.studio.doPublish(savedId, pl); else app.router('studio'); }); }
+                const r=collection(db,`artifacts/${appInfo.id}/users/${app.user.uid}/quizzes`); const pl={title:t,questions:q,level,subject,updatedAt:serverTimestamp()}; let savedId = app.currentQuizId;
+                if(app.currentQuizId) { await setDoc(doc(r,app.currentQuizId),pl,{merge:true}); } else { pl.createdAt=serverTimestamp(); const ref = await addDoc(r,pl); savedId = ref.id; }
+                if(offerPublish) { await app.studio.doPublish(savedId, pl); } else { Swal.fire({ title: 'Tersimpan!', text: "Publikasikan ke Bank Soal agar guru lain bisa lihat?", icon: 'success', showCancelButton: true, confirmButtonText: 'Ya, Publikasikan', cancelButtonText: 'Nanti saja' }).then(res=>{ if(res.isConfirmed) app.studio.doPublish(savedId, pl); else app.router('studio'); }); }
             } catch(e){ handleError(e); } finally{ b.innerText="SIMPAN"; b.disabled=false; }
         }
     },
+
     host: {
-        data: null, pin: null, listeners: [], timerDuration: 20, timerInterval: null, tauntTimer: null, monsterConfig: { state: 'idle', timer: null, assets: { idle: 'https://files.catbox.moe/k3b84w.webm', hit: 'https://files.catbox.moe/k3b84w.webm', win: 'https://files.catbox.moe/k3b84w.webm', dizzy: 'https://files.catbox.moe/k3b84w.webm', laugh: 'https://files.catbox.moe/k3b84w.webm' } },
+        // [FIX #11] Monster Config Defined!
+        monsterConfig: {
+            assets: {
+                idle: 'https://media.tenor.com/GfSX-u7_NSAAAAAC/coding-freak-coding.gif', // Placeholder URL
+                hit: 'https://media.tenor.com/2nJq5yR3sZ0AAAAC/hit-punch.gif',
+                dizzy: 'https://media.tenor.com/5A7T_y-jwZQAAAAC/dizzy-emoji.gif',
+                win: 'https://media.tenor.com/gT3hC3k-tGgAAAAC/trophy-winner.gif'
+            },
+            timer: null
+        },
+        listeners: [], isEnding: false, // [FIX #3] Guard flag
         setTimer: (s) => { app.host.timerDuration = s; document.querySelectorAll('.t-btn').forEach(b => b.classList.replace('ring-2', 'ring-0')); document.querySelectorAll('.t-btn').forEach(b => b.classList.replace('bg-purple-600', 'bg-gray-700')); const btn = document.getElementById(`t-${s}`); if(btn) btn.classList.add('ring-2', 'ring-white', 'bg-purple-600'); },
         renderMonsterAsset: (url, containerId) => { const c = document.getElementById(containerId); if(!c) return; c.innerHTML = ''; if(url.includes('.webm') || url.includes('.mp4')) { const v = document.createElement('video'); v.src = url; v.autoplay = true; v.loop = true; v.muted = true; v.setAttribute('playsinline', ''); c.appendChild(v); } else { const i = document.createElement('img'); i.src = url; c.appendChild(i); } },
-        setMonsterState: (state) => { const cfg = app.host.monsterConfig; const w = document.getElementById('monster-asset-wrapper'); if(!w) return; const url = cfg.assets[state] || cfg.assets.idle; if(state === 'hit') { w.classList.add('hit'); app.host.renderMonsterAsset(url, 'monster-asset-wrapper'); if(cfg.timer) clearTimeout(cfg.timer); cfg.timer = setTimeout(() => { const hp = parseInt(document.getElementById('monster-hp-text').innerText.split('/')[0]); const max = parseInt(document.getElementById('monster-hp-text').innerText.split('/')[1]); const nextState = (hp < max * 0.3) ? 'dizzy' : 'idle'; app.host.setMonsterState(nextState); w.classList.remove('hit'); }, 4500); } else { app.host.renderMonsterAsset(url, 'monster-asset-wrapper'); } },
-setup: async(qid) => { 
-            // CLEANUP LAMA
-            if(app.host.listeners) {
-                app.host.listeners.forEach(unsub => unsub()); 
-            }
-            app.host.listeners = []; 
-
-            const s=await getDoc(doc(db,`artifacts/${appInfo.id}/users/${app.user.uid}/quizzes`,qid)); 
-            if(!s.exists()) return notify("Error", "Kuis tidak ditemukan", "error");
-
-            app.host.data=s.data(); 
-            const pin=Math.floor(100000+Math.random()*900000).toString(); 
-            app.host.pin=pin; 
-            document.getElementById('lobby-pin').innerText = pin;
-            document.getElementById('host-qr-display').innerHTML = "";
-            const joinLink = `${window.location.origin}${window.location.pathname}?join_pin=${pin}`;
-            new QRCode(document.getElementById("host-qr-display"), {
-                text: joinLink,
-                width: 200, 
-                height: 200,
-                colorDark : "#000000",
-                colorLight : "#ffffff",
-                correctLevel : QRCode.CorrectLevel.H
-            });
-            // 4. Kode lama (Simpan ke DB) TETAP ADA
-            await setDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,pin), {hostId:app.user.uid, quizId:qid, status:'lobby', currentQ:-1, monsterHP:100, createdAt:serverTimestamp(), quizData:app.host.data});
+        setMonsterState: (state) => { 
+            const cfg = app.host.monsterConfig; // [FIX #11] Now accessible
+            const w = document.getElementById('monster-asset-wrapper'); if(!w) return; 
+            const url = cfg.assets[state] || cfg.assets.idle; 
+            if(state === 'hit') { w.classList.add('hit'); app.host.renderMonsterAsset(url, 'monster-asset-wrapper'); if(cfg.timer) clearTimeout(cfg.timer); cfg.timer = setTimeout(() => { const hp = parseInt(document.getElementById('monster-hp-text').innerText.split('/')[0]); const max = parseInt(document.getElementById('monster-hp-text').innerText.split('/')[1]); const nextState = (hp < max * 0.3) ? 'dizzy' : 'idle'; app.host.setMonsterState(nextState); w.classList.remove('hit'); }, 4500); } else { app.host.renderMonsterAsset(url, 'monster-asset-wrapper'); } 
+        },
+        setup: async(qid) => { 
+            if(app.host.listeners) { app.host.listeners.forEach(unsub => unsub()); } app.host.listeners = []; 
+            const s=await getDoc(doc(db,`artifacts/${appInfo.id}/users/${app.user.uid}/quizzes`,qid)); if(!s.exists()) return notify("Error", "Kuis tidak ditemukan", "error");
+            app.host.data=s.data(); const pin=Math.floor(100000+Math.random()*900000).toString(); app.host.pin=pin; document.getElementById('lobby-pin').innerText = pin; document.getElementById('host-qr-display').innerHTML = "";
+            const joinLink = `${window.location.origin}${window.location.pathname}?join_pin=${pin}`; new QRCode(document.getElementById("host-qr-display"), { text: joinLink, width: 200, height: 200, colorDark : "#000000", colorLight : "#ffffff", correctLevel : QRCode.CorrectLevel.H });
             await setDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,pin), {hostId:app.user.uid, quizId:qid, status:'lobby', currentQ:-1, monsterHP:100, createdAt:serverTimestamp(), quizData:app.host.data}); 
-            document.getElementById('lobby-pin').innerText=pin; 
-            document.getElementById('host-pin-display').innerText=pin; 
-            document.getElementById('stage-lobby').classList.remove('hidden'); 
-            ['stage-gameplay-container', 'shared-question-display', 'stage-leaderboard', 'stage-pre-summary', 'stage-summary'].forEach(id=>document.getElementById(id).classList.add('hidden')); 
-            app.router('host'); 
-            setMascot('idle',"Halo! Yuk main!"); 
-            app.host.setTimer(20); 
-            
-            // LISTENER PEMAIN
-            app.host.listeners.push(onSnapshot(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${pin}/players`),s=>{
-                document.getElementById('lobby-players').innerHTML=''; 
-                document.getElementById('host-player-count').innerText=s.size; 
-                s.forEach(d=>document.getElementById('lobby-players').innerHTML+=`<div class="bg-white/10 px-6 py-3 rounded-full font-bold animate-bounce text-lg border border-purple-500 shadow-lg">${d.data()?.name || 'Anon'}</div>`);
-            })); 
+            document.getElementById('lobby-pin').innerText=pin; document.getElementById('host-pin-display').innerText=pin; document.getElementById('stage-lobby').classList.remove('hidden'); ['stage-gameplay-container', 'shared-question-display', 'stage-leaderboard', 'stage-pre-summary', 'stage-summary'].forEach(id=>document.getElementById(id).classList.add('hidden')); 
+            app.router('host'); setMascot('idle',"Halo! Yuk main!"); app.host.setTimer(20); 
+            app.host.listeners.push(onSnapshot(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${pin}/players`),s=>{ document.getElementById('lobby-players').innerHTML=''; document.getElementById('host-player-count').innerText=s.size; s.forEach(d=>document.getElementById('lobby-players').innerHTML+=`<div class="bg-white/10 px-6 py-3 rounded-full font-bold animate-bounce text-lg border border-purple-500 shadow-lg">${d.data()?.name || 'Anon'}</div>`); })); 
         },
         startGame: async(m) => { app.host.mode=m; if(m==='monster'){const p=Math.max(1,parseInt(document.getElementById('host-player-count').innerText)); const max=p*app.host.data.questions.length*800; await updateDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.host.pin),{mode:m,maxHP:max,monsterHP:max}); app.host.maxHP=max;} document.getElementById('stage-lobby').classList.add('hidden'); app.host.currentQIndex=-1; app.host.nextQuestion(); },
-        nextQuestion: async() => { app.host.currentQIndex++; app.host.setMonsterState('idle'); if(app.host.currentQIndex >= app.host.data.questions.length) return app.host.endSequence(); document.getElementById('btn-next-round').classList.add('hidden'); document.getElementById('btn-next-classic').classList.add('hidden'); document.getElementById('stage-leaderboard').classList.add('hidden'); const q=app.host.data.questions[app.host.currentQIndex]; document.querySelectorAll('#host-main > div').forEach(e=>e.classList.add('hidden')); document.getElementById('stage-gameplay-container').classList.remove('hidden'); document.getElementById('shared-question-display').classList.remove('hidden'); document.getElementById('host-mascot').classList.remove('hidden'); document.getElementById('q-text').innerText=q.text; document.getElementById('q-type-badge').innerText=q.type.replace('_',' '); const media=document.getElementById('q-media'), imgDisp=document.getElementById('q-img-display'); const hostGrid = document.getElementById('host-answers-grid'); hostGrid.innerHTML = ''; const revealArea = document.getElementById('host-reveal-area'); revealArea.classList.add('hidden'); revealArea.innerHTML = ''; if(app.host.mode==='monster'){ document.getElementById('stage-monster').classList.remove('hidden'); document.getElementById('stage-classic').classList.add('hidden'); if(q.type === 'hotspot' || q.type === 'image_choice' || q.imageUrl) { if(q.imageUrl || q.options.some(o=>o.includes('http'))) { if(q.imageUrl) { media.classList.remove('hidden'); imgDisp.src=q.imageUrl; imgDisp.style.display='block'; } else { media.classList.add('hidden'); } } } else { media.classList.add('hidden'); } } else { document.getElementById('stage-classic').classList.remove('hidden'); document.getElementById('stage-monster').classList.add('hidden'); if(q.type==='hotspot'){ media.classList.remove('hidden'); imgDisp.src=q.imageUrl; imgDisp.style.display='block'; hostGrid.innerHTML=`<div class="col-span-2 glass-panel flex items-center justify-center text-3xl font-bold h-32" id="bucket-0">Ketuk area jawaban di layarmu!</div>`; } else { media.classList.add('hidden'); imgDisp.style.display='none'; if(q.type==='sequencing'){ hostGrid.className='flex flex-col gap-3 w-full max-w-2xl mx-auto'; const shuffledOpts = [...q.options].sort(()=>Math.random()-0.5); shuffledOpts.forEach(o=>hostGrid.innerHTML+=`<div class="glass-panel p-4 text-xl font-bold flex gap-4"><i class="fa-solid fa-bars text-gray-400"></i> ${o}</div>`); } else { hostGrid.className='grid grid-cols-2 gap-6 w-full min-h-[350px]'; const clr=['bg-red','bg-blue','bg-yellow','bg-green'], icn=['s-triangle','s-circle','s-square','s-star']; q.options.forEach((o,i)=>{ let v=q.type==='shape'?`<div class="${icn[i]} scale-150 mb-2"></div>`:q.type==='image_choice'?`<img src="${o}" class="h-20 rounded mb-2">`:''; let t=q.type==='image_choice'?`Opsi ${i+1}`:o; hostGrid.innerHTML+=`<div class="host-ans-bucket glass-panel border-b-8 border-white/20 ${clr[i]}" id="bucket-${i}">${v}<span class="text-2xl font-bold">${t}</span></div>`; }); } } } const bar=document.getElementById('host-timer-bar'); bar.style.transition='none'; bar.style.width='100%'; await updateDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.host.pin),{ status:'playing', currentQ:app.host.currentQIndex, startTime:serverTimestamp(), qDuration: app.host.timerDuration }); setMascot('wait', app.host.mode==='monster'?"Serang Boss!":"Ayo jawab!"); const timerEl = document.getElementById('host-timer-count'); timerEl.classList.remove('hidden', 'text-red-500', 'animate-heartbeat'); let timeLeft = app.host.timerDuration; timerEl.innerText = timeLeft; if(app.host.timerInterval) clearInterval(app.host.timerInterval); app.host.timerInterval = setInterval(() => { timeLeft--; timerEl.innerText = timeLeft; if(timeLeft <= 5) { timerEl.classList.add('text-red-500', 'animate-heartbeat'); } if(timeLeft <= 0) { clearInterval(app.host.timerInterval); app.host.endQuestion(); } }, 1000); setTimeout(() => { bar.style.transition = `width ${app.host.timerDuration}s linear`; bar.style.width = '0%'; }, 100); const totalPlayers = parseInt(document.getElementById('host-player-count').innerText); app.host.listeners.push(onSnapshot(query(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.host.pin}/answers`),where('qIndex','==',app.host.currentQIndex)),s=>{ if (s.size >= totalPlayers && totalPlayers > 0) { if(app.host.timerInterval) clearInterval(app.host.timerInterval); setTimeout(() => { if(document.getElementById('stage-gameplay-container').classList.contains('hidden')) return; app.host.endQuestion(); }, 1500); } s.docChanges().forEach(c=>{ if(c.type==='added'){ const ans=c.doc.data(); if(app.host.mode === 'monster') { if(ans.correct) { app.host.shootProjectile(ans.name); updateDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.host.pin),{monsterHP:increment(-ans.score)}); } } else { let tid='bucket-0'; if(['multiple_choice','shape','image_choice'].includes(q.type)) tid=`bucket-${ans.answer}`; const b=document.getElementById(tid)||document.getElementById('host-answers-grid'); if(b){ const chip=document.createElement('div'); chip.className='player-chip'; chip.innerText=ans.name; chip.style.left=(Math.random()*80+10)+'%'; chip.style.top=(Math.random()*80+10)+'%'; b.appendChild(chip); } } } }); })); if(app.host.mode === 'monster') { app.host.listeners.push(onSnapshot(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.host.pin), s=>{ const d = s.data(); if(d && d.monsterHP !== undefined) app.host.updateMonsterHP(d.monsterHP); })); } },
+        nextQuestion: async() => { 
+            app.host.currentQIndex++; app.host.setMonsterState('idle'); 
+            if(app.host.currentQIndex >= app.host.data.questions.length) return app.host.endSequence(); 
+            document.getElementById('btn-next-round').classList.add('hidden'); document.getElementById('btn-next-classic').classList.add('hidden'); document.getElementById('stage-leaderboard').classList.add('hidden'); 
+            
+            // [FIX #10] DOM Cleanup
+            const hostGrid = document.getElementById('host-answers-grid'); hostGrid.innerHTML = '';
+            document.querySelectorAll('.player-chip').forEach(chip => chip.remove());
+            const revealArea = document.getElementById('host-reveal-area'); revealArea.classList.add('hidden'); revealArea.innerHTML = '';
+            
+            const q=app.host.data.questions[app.host.currentQIndex]; document.querySelectorAll('#host-main > div').forEach(e=>e.classList.add('hidden')); document.getElementById('stage-gameplay-container').classList.remove('hidden'); document.getElementById('shared-question-display').classList.remove('hidden'); document.getElementById('host-mascot').classList.remove('hidden'); document.getElementById('q-text').innerText=q.text; document.getElementById('q-type-badge').innerText=q.type.replace('_',' '); const media=document.getElementById('q-media'), imgDisp=document.getElementById('q-img-display'); 
+            if(app.host.mode==='monster'){ document.getElementById('stage-monster').classList.remove('hidden'); document.getElementById('stage-classic').classList.add('hidden'); if(q.type === 'hotspot' || q.type === 'image_choice' || q.imageUrl) { if(q.imageUrl || q.options.some(o=>o.includes('http'))) { if(q.imageUrl) { media.classList.remove('hidden'); imgDisp.src=q.imageUrl; imgDisp.style.display='block'; } else { media.classList.add('hidden'); } } } else { media.classList.add('hidden'); } } else { document.getElementById('stage-classic').classList.remove('hidden'); document.getElementById('stage-monster').classList.add('hidden'); if(q.type==='hotspot'){ media.classList.remove('hidden'); imgDisp.src=q.imageUrl; imgDisp.style.display='block'; hostGrid.innerHTML=`<div class="col-span-2 glass-panel flex items-center justify-center text-3xl font-bold h-32" id="bucket-0">Ketuk area jawaban di layarmu!</div>`; } else { media.classList.add('hidden'); imgDisp.style.display='none'; if(q.type==='sequencing'){ hostGrid.className='flex flex-col gap-3 w-full max-w-2xl mx-auto'; const shuffledOpts = [...q.options].sort(()=>Math.random()-0.5); shuffledOpts.forEach(o=>hostGrid.innerHTML+=`<div class="glass-panel p-4 text-xl font-bold flex gap-4"><i class="fa-solid fa-bars text-gray-400"></i> ${o}</div>`); } else { hostGrid.className='grid grid-cols-2 gap-6 w-full min-h-[350px]'; const clr=['bg-red','bg-blue','bg-yellow','bg-green'], icn=['s-triangle','s-circle','s-square','s-star']; q.options.forEach((o,i)=>{ let v=q.type==='shape'?`<div class="${icn[i]} scale-150 mb-2"></div>`:q.type==='image_choice'?`<img src="${o}" class="h-20 rounded mb-2">`:''; let t=q.type==='image_choice'?`Opsi ${i+1}`:o; hostGrid.innerHTML+=`<div class="host-ans-bucket glass-panel border-b-8 border-white/20 ${clr[i]}" id="bucket-${i}">${v}<span class="text-2xl font-bold">${t}</span></div>`; }); } } } const bar=document.getElementById('host-timer-bar'); bar.style.transition='none'; bar.style.width='100%'; await updateDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.host.pin),{ status:'playing', currentQ:app.host.currentQIndex, startTime:serverTimestamp(), qDuration: app.host.timerDuration }); setMascot('wait', app.host.mode==='monster'?"Serang Boss!":"Ayo jawab!"); const timerEl = document.getElementById('host-timer-count'); timerEl.classList.remove('hidden', 'text-red-500', 'animate-heartbeat'); let timeLeft = app.host.timerDuration; timerEl.innerText = timeLeft; if(app.host.timerInterval) clearInterval(app.host.timerInterval); app.host.timerInterval = setInterval(() => { timeLeft--; timerEl.innerText = timeLeft; if(timeLeft <= 5) { timerEl.classList.add('text-red-500', 'animate-heartbeat'); } if(timeLeft <= 0) { clearInterval(app.host.timerInterval); app.host.endQuestion(); } }, 1000); setTimeout(() => { bar.style.transition = `width ${app.host.timerDuration}s linear`; bar.style.width = '0%'; }, 100); const totalPlayers = parseInt(document.getElementById('host-player-count').innerText); app.host.listeners.push(onSnapshot(query(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.host.pin}/answers`),where('qIndex','==',app.host.currentQIndex)),s=>{ if (s.size >= totalPlayers && totalPlayers > 0) { if(app.host.timerInterval) clearInterval(app.host.timerInterval); setTimeout(() => { if(document.getElementById('stage-gameplay-container').classList.contains('hidden')) return; app.host.endQuestion(); }, 1500); } s.docChanges().forEach(c=>{ if(c.type==='added'){ const ans=c.doc.data(); if(app.host.mode === 'monster') { if(ans.correct) { app.host.shootProjectile(ans.name); updateDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.host.pin),{monsterHP:increment(-ans.score)}); } } else { let tid='bucket-0'; if(['multiple_choice','shape','image_choice'].includes(q.type)) tid=`bucket-${ans.answer}`; const b=document.getElementById(tid)||document.getElementById('host-answers-grid'); if(b){ const chip=document.createElement('div'); chip.className='player-chip'; chip.innerText=ans.name; chip.style.left=(Math.random()*80+10)+'%'; chip.style.top=(Math.random()*80+10)+'%'; b.appendChild(chip); } } } }); })); if(app.host.mode === 'monster') { app.host.listeners.push(onSnapshot(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.host.pin), s=>{ const d = s.data(); if(d && d.monsterHP !== undefined) app.host.updateMonsterHP(d.monsterHP); })); } 
+        },
         shootProjectile: (name) => { const container = document.getElementById('projectiles-container'); const p = document.createElement('div'); p.className = 'projectile'; p.innerText = name; p.style.left = (Math.random() * 80 + 10) + '%'; p.style.bottom = '0px'; container.appendChild(p); const log = document.getElementById('battle-log'); log.innerText = `${name} menyerang!`; log.style.opacity = '1'; const anim = p.animate([{ bottom: '0px', transform: 'scale(1)' }, { bottom: '300px', transform: 'scale(1.5)' }], { duration: 500, easing: 'ease-in' }); anim.onfinish = () => { p.remove(); app.host.setMonsterState('hit'); const dmg = document.createElement('div'); dmg.className = 'dmg-float'; dmg.innerText = "-1000"; dmg.style.left = (50 + (Math.random()*20-10)) + '%'; dmg.style.top = '20%'; document.getElementById('monster-area').appendChild(dmg); setTimeout(()=>dmg.remove(), 1000); }; },
         updateMonsterHP: (currentHP) => { const maxHP = app.host.maxHP || 1000; const pct = Math.max(0, (currentHP / maxHP) * 100); document.getElementById('monster-hp-bar').style.width = `${pct}%`; document.getElementById('monster-hp-text').innerText = `${Math.ceil(Math.max(0, currentHP))} / ${Math.ceil(maxHP)}`; const bar = document.getElementById('monster-hp-bar'); if (pct < 20) { bar.classList.remove('from-red-600', 'via-orange-500'); bar.classList.add('bg-red-900', 'animate-pulse'); app.host.setMonsterState('dizzy'); } else if (pct < 50) { bar.classList.add('from-red-600'); bar.classList.remove('to-yellow-500'); } if (currentHP <= 0) { app.host.setMonsterState('win'); document.getElementById('monster-asset-wrapper').style.filter = "grayscale(1) blur(2px)"; setTimeout(() => app.host.endSequence(), 3000); } },
-        endQuestion: async() => { if(app.host.tauntTimer) clearInterval(app.host.tauntTimer); if(app.host.timerInterval) clearInterval(app.host.timerInterval); await updateDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.host.pin),{status:'revealed'}); app.host.listeners.forEach(u=>u()); app.host.listeners=[]; const q=app.host.data.questions[app.host.currentQIndex]; if(app.host.mode !== 'monster') { if(['multiple_choice','shape','image_choice'].includes(q.type)){ [0,1,2,3].forEach(i=>{if(i!==q.correctIndex)document.getElementById(`bucket-${i}`)?.classList.add('opacity-20');}); } } setMascot('happy',"Yey!"); setTimeout(()=>{ document.getElementById('stage-gameplay-container').classList.add('hidden'); document.getElementById('shared-question-display').classList.add('hidden'); if(app.host.mode==='monster') app.host.showMonsterResult(); else app.host.showLeaderboard(); }, 5000); },
+        endQuestion: async() => {
+            if (app.host.isEnding) return; app.host.isEnding = true;
+            if(app.host.tauntTimer) clearInterval(app.host.tauntTimer); if(app.host.timerInterval) clearInterval(app.host.timerInterval);
+            await updateDoc(doc(db, `artifacts/${appInfo.id}/public/data/quizzy`, app.host.pin), { status: 'revealed' });
+            app.host.listeners.forEach(u => u()); app.host.listeners = [];
+            const q = app.host.data.questions[app.host.currentQIndex];
+            if(app.host.mode !== 'monster') { if(['multiple_choice','shape','image_choice'].includes(q.type)) { [0,1,2,3].forEach(i => { if(i !== q.correctIndex) { const bucket = document.getElementById(`bucket-${i}`); if (bucket) bucket.classList.add('opacity-20'); } }); } }
+            setMascot('happy', "Yey!");
+            setTimeout(() => { document.getElementById('stage-gameplay-container').classList.add('hidden'); document.getElementById('shared-question-display').classList.add('hidden'); if(app.host.mode === 'monster') { app.host.showMonsterResult(); } else { app.host.showLeaderboard(); } app.host.isEnding = false; }, 5000);
+        },
         showMonsterResult: async () => { document.getElementById('stage-monster').classList.remove('hidden'); app.host.showLeaderboard(); },
         showLeaderboard: () => { document.getElementById('stage-leaderboard').classList.remove('hidden'); document.getElementById('btn-next-classic').classList.remove('hidden'); onSnapshot(query(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.host.pin}/players`),orderBy('score','desc'),limit(5)),s=>{ const l=document.getElementById('lb-list'); l.innerHTML=''; let i=1; s.forEach(d=>{const p=d.data(); l.innerHTML+=`<div class="glass-panel p-4 flex justify-between items-center text-2xl font-bold"><div class="flex items-center gap-4"><span class="text-yellow-400">#${i++}</span><span>${p.name}</span></div><span>${Math.round(p.score)}</span></div>`;}); }); },
-       endSequence: async() => { 
-            if(app.host.tauntTimer) clearInterval(app.host.tauntTimer); 
-            if(app.host.timerInterval) clearInterval(app.host.timerInterval); 
-            
-            // 1. Ambil Data Pemain (Rank)
-            const podiumSnap = await getDocs(query(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.host.pin}/players`),orderBy('score','desc'))); 
-            const playersList = []; 
-            podiumSnap.forEach(d => playersList.push(d.data())); 
-            const winners = playersList.slice(0,3).map(p => p.name); 
-            const totalP = parseInt(document.getElementById('host-player-count').innerText) || 0;
-
-            // 2. HITUNG ANALISIS BUTIR SOAL (BARU) 
+        endSequence: async() => { 
+            if(app.host.tauntTimer) clearInterval(app.host.tauntTimer); if(app.host.timerInterval) clearInterval(app.host.timerInterval); 
+            const podiumSnap = await getDocs(query(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.host.pin}/players`),orderBy('score','desc'))); const playersList = []; podiumSnap.forEach(d => playersList.push(d.data())); const winners = playersList.slice(0,3).map(p => p.name); const totalP = parseInt(document.getElementById('host-player-count').innerText) || 0;
             const analysis = [];
             if (app.host.data && app.host.data.questions) {
-                // Ambil semua jawaban mentah
-                const ansSnap = await getDocs(collection(db, `artifacts/${appInfo.id}/public/data/quizzy/${app.host.pin}/answers`));
-                const allAnswers = [];
-                ansSnap.forEach(d => allAnswers.push(d.data()));
-
-                app.host.data.questions.forEach((q, idx) => {
-                    // Filter jawaban untuk soal nomor ini (idx)
-                    const qAns = allAnswers.filter(a => a.qIndex === idx);
-                    const correctCount = qAns.filter(a => a.correct).length;
-                    const wrongCount = qAns.length - correctCount; // Yang menjawab tapi salah
-                    // Note: yang tidak menjawab dianggap tidak masuk data answers, atau bisa dianggap salah
-                    
-                    analysis.push({
-                        qNo: idx + 1,
-                        question: q.text,
-                        type: q.type,
-                        correct: correctCount,
-                        wrong: wrongCount,
-                        accuracy: qAns.length > 0 ? Math.round((correctCount / qAns.length) * 100) : 0
-                    });
-                });
+                const ansSnap = await getDocs(collection(db, `artifacts/${appInfo.id}/public/data/quizzy/${app.host.pin}/answers`)); const allAnswers = []; ansSnap.forEach(d => allAnswers.push(d.data()));
+                app.host.data.questions.forEach((q, idx) => { const qAns = allAnswers.filter(a => a.qIndex === idx); const correctCount = qAns.filter(a => a.correct).length; const wrongCount = qAns.length - correctCount; analysis.push({ qNo: idx + 1, question: q.text, type: q.type, correct: correctCount, wrong: wrongCount, accuracy: qAns.length > 0 ? Math.round((correctCount / qAns.length) * 100) : 0 }); });
             }
-
-            // 3. Simpan ke History (Tambahkan field 'analysis')
-            await addDoc(collection(db, `artifacts/${appInfo.id}/users/${app.user.uid}/history`), { 
-                title: app.host.data.title, 
-                mode: app.host.mode, 
-                players: totalP, 
-                winner: winners[0] || '-', 
-                playerData: playersList, 
-                analysisData: analysis, // <--- Data baru
-                playedAt: serverTimestamp() 
-            }); 
-            
-            document.querySelectorAll('#host-main > div').forEach(e=>e.classList.add('hidden')); 
-            document.getElementById('stage-pre-summary').classList.remove('hidden'); 
-            setMascot('happy',"Selesai! Lihat hasilnya..."); 
-            await updateDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.host.pin),{status:'ended'}); 
-            setTimeout(()=>{ 
-                document.getElementById('stage-pre-summary').classList.add('hidden'); 
-                document.getElementById('stage-summary').classList.remove('hidden'); 
-                app.host.renderPodium(); 
-            },3000); 
+            await addDoc(collection(db, `artifacts/${appInfo.id}/users/${app.user.uid}/history`), { title: app.host.data.title, mode: app.host.mode, players: totalP, winner: winners[0] || '-', playerData: playersList, analysisData: analysis, playedAt: serverTimestamp() }); 
+            document.querySelectorAll('#host-main > div').forEach(e=>e.classList.add('hidden')); document.getElementById('stage-pre-summary').classList.remove('hidden'); setMascot('happy',"Selesai! Lihat hasilnya..."); await updateDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.host.pin),{status:'ended'}); setTimeout(()=>{ document.getElementById('stage-pre-summary').classList.add('hidden'); document.getElementById('stage-summary').classList.remove('hidden'); app.host.renderPodium(); },3000); 
         },
         renderPodium: async() => { const q=query(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.host.pin}/players`),orderBy('score','desc')); const s=await getDocs(q); const p=[]; s.forEach(d=>p.push(d.data())); const l=document.getElementById('summary-podium'); l.innerHTML=''; if(p.length>0){ if(p[1])l.innerHTML+=`<div class="flex flex-col items-center animate-fade-in-up" style="animation-delay:0.2s"><div class="text-xl font-bold mb-2">${p[1].name}</div><div class="w-32 bg-gray-400 h-32 rounded-t-lg flex items-center justify-center text-4xl font-black shadow-lg">2</div><div class="font-mono mt-2">${p[1].score}</div></div>`; if(p[0])l.innerHTML+=`<div class="flex flex-col items-center animate-fade-in-up" style="animation-delay:0.4s"><div class="text-3xl font-black mb-2 text-yellow-400">👑 ${p[0].name}</div><div class="w-40 bg-gradient-to-b from-yellow-300 to-yellow-600 h-48 rounded-t-lg flex items-center justify-center text-6xl font-black text-white shadow-2xl relative"><div class="absolute inset-0 bg-white/20"></div>1</div><div class="font-mono mt-2 text-xl font-bold text-yellow-400">${p[0].score}</div></div>`; if(p[2])l.innerHTML+=`<div class="flex flex-col items-center animate-fade-in-up" style="animation-delay:0.3s"><div class="text-xl font-bold mb-2">${p[2].name}</div><div class="w-32 bg-orange-600 h-24 rounded-t-lg flex items-center justify-center text-4xl font-black shadow-lg">3</div><div class="font-mono mt-2">${p[2].score}</div></div>`; confetti({particleCount:200,spread:100,origin:{y:0.6}}); } document.getElementById('sum-total-players').innerText=p.length; const avg=p.length>0?Math.round(p.reduce((a,b)=>a+b.score,0)/p.length):0; document.getElementById('sum-avg-score').innerText=avg; const ansS=await getDocs(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.host.pin}/answers`)); let tc=0; ansS.forEach(d=>{if(d.data().correct)tc++}); const acc=ansS.size>0?Math.round((tc/ansS.size)*100):0; document.getElementById('sum-class-acc').innerText=acc+'%'; document.getElementById('sum-bar-correct').style.width=acc+'%'; document.getElementById('sum-bar-wrong').style.width=(100-acc)+'%'; }
     },
 
-student: {
+    student: {
         pin: null, myID: null, name: null, quizData: null, currentQ: -1, seqAnswer: [], isSubmitting: false, listenerUnsub: null,
-        
-        // VARIABLE SCANNER
-        html5QrcodeScanner: null,
-        isScannerBusy: false, // Penanda agar tidak crash saat close buru-buru
+        html5QrcodeScanner: null, isScannerBusy: false,
 
         joinGame: async() => {
             const pin=document.getElementById('input-pin').value, name=document.getElementById('input-name').value;
             if(!pin||!name)return notify("Info", "Mohon lengkapi PIN dan Nama", "info");
-            Object.keys(sessionStorage).forEach(k => { if(k.startsWith('ans_') || k.startsWith('score_') || k.startsWith('corr_')) sessionStorage.removeItem(k); });
+            
+            // [FIX #9] Session Storage Cleanup
+            const keysToRemove = [];
+            for (let i = 0; i < sessionStorage.length; i++) { const key = sessionStorage.key(i); if (key && (key.startsWith('ans_') || key.startsWith('score_') || key.startsWith('corr_'))) keysToRemove.push(key); }
+            keysToRemove.forEach(k => sessionStorage.removeItem(k));
+
             const g=await getDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,pin));
             if(!g.exists())return notify("Gagal", "PIN tidak ditemukan.", "error");
             if(g.data().status === 'ended') return notify("Maaf", "Game sudah berakhir.", "warning");
@@ -2925,20 +2283,42 @@ student: {
         },
         preloadImages: () => { if(!app.student.quizData) return; app.student.quizData.questions.forEach(q => { if(q.imageUrl) new Image().src = q.imageUrl; if(q.type === 'image_choice') q.options.forEach(u => new Image().src = u); }); },
         leaveGame: () => { if(app.student.listenerUnsub) app.student.listenerUnsub(); sessionStorage.clear(); window.location.reload(); },
+        
+        // [FIX #4] Null Safety Improvements
         listen: () => {
-            if(app.student.listenerUnsub) app.student.listenerUnsub();
+            if(app.student.listenerUnsub) { try { app.student.listenerUnsub(); } catch(e) {} }
             app.student.listenerUnsub = onSnapshot(doc(db,`artifacts/${appInfo.id}/public/data/quizzy`,app.student.pin), async(s)=>{
                 if(!s.exists()) { notify("Selesai", "Game ditutup oleh Host", "info"); app.student.leaveGame(); return; }
-                const g=s.data(); ['v-wait','v-options','v-seq','v-hotspot','v-sent','v-feedback','v-summary'].forEach(id=>document.getElementById(id).classList.add('hidden'));
+                const g=s.data(); if (!g) return;
+                ['v-wait','v-options','v-seq','v-hotspot','v-sent','v-feedback','v-summary'].forEach(id=>document.getElementById(id).classList.add('hidden'));
+                
                 if(g.status==='ended'){
-                    document.getElementById('v-summary').classList.remove('hidden'); const myD=(await getDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.student.pin}/players/${app.student.myID}`))).data(); const rankQ = query(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.student.pin}/players`), where('score','>',myD.score)); const rankS = await getDocs(rankQ); document.getElementById('st-sum-score').innerText=myD.score; document.getElementById('st-sum-rank').innerText="#"+(rankS.size+1); return;
+                    document.getElementById('v-summary').classList.remove('hidden'); 
+                    try {
+                        const myDoc = await getDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.student.pin}/players/${app.student.myID}`));
+                        if (!myDoc.exists()) return; const myD = myDoc.data();
+                        const rankQ = query(collection(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.student.pin}/players`), where('score','>',myD.score || 0)); 
+                        const rankS = await getDocs(rankQ); 
+                        document.getElementById('st-sum-score').innerText=myD.score || 0; document.getElementById('st-sum-rank').innerText="#"+(rankS.size+1); 
+                    } catch(e) { console.error("Summary error", e); }
+                    return;
                 }
-                if(g.currentQ!==app.student.currentQ){ app.student.currentQ=g.currentQ; app.student.isSubmitting=false; document.getElementById('st-timer').style.width = '100%'; }
+
+                if(g.currentQ !== app.student.currentQ){ 
+                    app.student.currentQ = g.currentQ; app.student.isSubmitting = false; 
+                    if(document.getElementById('st-timer')) document.getElementById('st-timer').style.width = '100%';
+                    document.getElementById('v-options').innerHTML = '';
+                    document.getElementById('seq-container').innerHTML = '';
+                }
+
                 if(g.status==='lobby'||g.status==='starting') { document.getElementById('v-wait').classList.remove('hidden'); }
                 else if(g.status==='playing'){
-                    if(sessionStorage.getItem(`ans_${g.currentQ}_${app.student.myID}`) || app.student.isSubmitting){ document.getElementById('v-sent').classList.remove('hidden'); }
+                    const alreadyAnswered = sessionStorage.getItem(`ans_${g.currentQ}_${app.student.myID}`);
+                    if(alreadyAnswered || app.student.isSubmitting){ document.getElementById('v-sent').classList.remove('hidden'); }
                     else{
-                        const q=app.student.quizData.questions[g.currentQ]; if (!q) return; const dur = g.qDuration || 20; app.utils.startTimer('st-timer', dur, g.startTime);
+                        if (!app.student.quizData || !app.student.quizData.questions) return;
+                        const q=app.student.quizData.questions[g.currentQ]; if (!q) return; 
+                        const dur = g.qDuration || 20; if(g.startTime) app.utils.startTimer('st-timer', dur, g.startTime);
                         if(q.type==='multiple_choice'||q.type==='shape'||q.type==='image_choice'){ const o=document.getElementById('v-options'); o.classList.remove('hidden'); o.innerHTML=''; const clr=['bg-red','bg-blue','bg-yellow','bg-green'], icn=['s-triangle','s-circle','s-square','s-star']; q.options.forEach((opt,i)=>{ let c=q.type==='multiple_choice'?`<span class="text-6xl font-black">${String.fromCharCode(65+i)}</span>`:q.type==='shape'?`<div class="${icn[i]} scale-[2]"></div>`:`<img src="${opt}" class="h-20 rounded">`; o.innerHTML+=`<button onclick="app.student.submit(this, ${i})" class="opt-btn ${clr[i]} transform active:scale-95 transition-all">${c}</button>`; }); } else if(q.type==='sequencing'){ document.getElementById('v-seq').classList.remove('hidden'); if(document.getElementById('seq-container').innerHTML === '') { app.student.seqAnswer=q.options.map((t,i)=>({t,i})).sort(()=>Math.random()-0.5); app.student.renderSeq(); } } else if(q.type==='hotspot'){ document.getElementById('v-hotspot').classList.remove('hidden'); document.getElementById('st-hs-img').src=q.imageUrl; document.getElementById('st-hs-dot').classList.add('hidden'); app.student.hsAns=null; }
                     }
                 } else if(g.status==='revealed'){
@@ -2961,102 +2341,22 @@ student: {
             if(correct) { await updateDoc(doc(db,`artifacts/${appInfo.id}/public/data/quizzy/${app.student.pin}/players/${app.student.myID}`), { score: increment(score) }); }
             sessionStorage.setItem(`ans_${gd.currentQ}_${app.student.myID}`, 'true'); sessionStorage.setItem(`corr_${gd.currentQ}_${app.student.myID}`, correct); sessionStorage.setItem(`score_${gd.currentQ}_${app.student.myID}`, score); document.getElementById('v-options').classList.add('hidden'); document.getElementById('v-seq').classList.add('hidden'); document.getElementById('v-hotspot').classList.add('hidden'); document.getElementById('v-sent').classList.remove('hidden');
         },
-
-        // --- FIX: SCANNER AMAN (ANTI CRASH) ---
- // --- FIX: SCANNER KOTAK PRESISI (SQUARE) ---
         openScanner: () => {
-            const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname);
-            if (window.location.protocol !== 'https:' && !isLocal) {
-                return notify("Info", "Gunakan HTTPS agar kamera berfungsi.", "info");
-            }
-
+            const isLocal = ["localhost", "127.0.0.1"].includes(window.location.hostname); if (window.location.protocol !== 'https:' && !isLocal) return notify("Info", "Gunakan HTTPS agar kamera berfungsi.", "info");
             if(app.student.isScannerBusy) return;
-            
-            app.student.isScannerBusy = true;
-            const container = document.getElementById('scanner-container');
-            container.classList.remove('hidden');
-            container.classList.add('flex');
-
-            if (app.student.html5QrcodeScanner) {
-                try { app.student.html5QrcodeScanner.clear(); } catch(e){}
-            }
-
+            app.student.isScannerBusy = true; const container = document.getElementById('scanner-container'); container.classList.remove('hidden'); container.classList.add('flex');
+            if (app.student.html5QrcodeScanner) { try { app.student.html5QrcodeScanner.clear(); } catch(e){} }
             app.student.html5QrcodeScanner = new Html5Qrcode("qr-reader");
-            
-            // --- BAGIAN INI YANG DIPERBAIKI ---
-            const config = { 
-                fps: 10, 
-                // Rumus agar scanner selalu KOTAK PERSEGI (Square)
-                qrbox: (viewfinderWidth, viewfinderHeight) => {
-                    // Cari sisi terpendek dari layar HP
-                    const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-                    // Ambil 70% dari sisi terpendek itu untuk jadi ukuran kotak
-                    const size = Math.floor(minEdge * 0.7); 
-                    // Paksa Width & Height sama persis (Persegi)
-                    return { width: size, height: size };
-                }
-            };
-            // ----------------------------------
-            
-            app.student.html5QrcodeScanner.start(
-                { facingMode: "environment" }, 
-                config,
-                (decodedText) => {
-                    console.log(`Scan result: ${decodedText}`);
-                    app.student.closeScanner();
-                    
-                    try {
-                        const url = new URL(decodedText);
-                        const pin = url.searchParams.get("join_pin");
-                        if(pin) {
-                            document.getElementById('input-pin').value = pin;
-                            setTimeout(()=>document.getElementById('input-name').focus(), 300);
-                            notify("Berhasil", "QR Code terbaca!", "success");
-                        } else {
-                            notify("Gagal", "QR Code tidak valid.", "warning");
-                        }
-                    } catch(e) { notify("Error", "Bukan QR Quizzy.", "error"); }
-                },
-                (errorMessage) => { /* Ignore parsing error loop */ }
-            )
-            .then(() => {
-                app.student.isScannerBusy = false;
-            })
-            .catch((err) => {
-                console.error("Camera Error:", err);
-                app.student.isScannerBusy = false;
-                let msg = "Gagal akses kamera.";
-                if(err.name === 'NotAllowedError') msg = "Izin kamera ditolak.";
-                notify("Info", msg, "warning");
-                app.student.closeScanner(); 
-            });
+            const config = { fps: 10, qrbox: (viewfinderWidth, viewfinderHeight) => { const minEdge = Math.min(viewfinderWidth, viewfinderHeight); const size = Math.floor(minEdge * 0.7); return { width: size, height: size }; } };
+            app.student.html5QrcodeScanner.start({ facingMode: "environment" }, config, (decodedText) => { console.log(`Scan result: ${decodedText}`); app.student.closeScanner(); try { const url = new URL(decodedText); const pin = url.searchParams.get("join_pin"); if(pin) { document.getElementById('input-pin').value = pin; setTimeout(()=>document.getElementById('input-name').focus(), 300); notify("Berhasil", "QR Code terbaca!", "success"); } else { notify("Gagal", "QR Code tidak valid.", "warning"); } } catch(e) { notify("Error", "Bukan QR Quizzy.", "error"); } }, (errorMessage) => { }).then(() => { app.student.isScannerBusy = false; }).catch((err) => { console.error("Camera Error:", err); app.student.isScannerBusy = false; let msg = "Gagal akses kamera."; if(err.name === 'NotAllowedError') msg = "Izin kamera ditolak."; notify("Info", msg, "warning"); app.student.closeScanner(); });
         },
+        // [FIX #5] Safe Close Scanner
         closeScanner: async () => {
-            // Jika sedang busy (lagi loading kamera), tunda close atau paksa UI hide saja
-            if (app.student.isScannerBusy) {
-                // Sembunyikan UI dulu biar user ga nunggu
-                const container = document.getElementById('scanner-container');
-                container.classList.add('hidden');
-                container.classList.remove('flex');
-                return; 
-            }
-
             const container = document.getElementById('scanner-container');
-            container.classList.add('hidden');
-            container.classList.remove('flex');
-            
+            if (container) { container.classList.add('hidden'); container.classList.remove('flex'); }
             if (app.student.html5QrcodeScanner) {
-                try {
-                    // Cek status sebelum stop agar tidak error "not running"
-                    if(app.student.html5QrcodeScanner.getState() === Html5QrcodeScannerState.SCANNING || 
-                       app.student.html5QrcodeScanner.getState() === Html5QrcodeScannerState.PAUSED) {
-                        await app.student.html5QrcodeScanner.stop();
-                    }
-                    app.student.html5QrcodeScanner.clear();
-                } catch (err) {
-                    console.warn("Force clear scanner:", err);
-                    try { app.student.html5QrcodeScanner.clear(); } catch(e){}
-                }
+                try { await app.student.html5QrcodeScanner.stop(); app.student.html5QrcodeScanner.clear(); } 
+                catch (err) { try { app.student.html5QrcodeScanner.clear(); } catch(e){} }
                 app.student.html5QrcodeScanner = null;
             }
         }
@@ -3068,66 +2368,21 @@ function studentExitClean() { localStorage.removeItem('quizzy_student_session');
 document.querySelectorAll(".donate-toggle").forEach(btn => { btn.addEventListener("click", () => { const card = btn.closest(".donate-card"); card.classList.toggle("active"); }); });
 document.querySelectorAll(".copy-btn").forEach(btn => { btn.addEventListener("click", (e) => { e.stopPropagation(); const numberEl = btn.closest(".donate-content").querySelector(".bank-number"); const statusEl = btn.closest(".donate-content").querySelector(".copy-status"); navigator.clipboard.writeText(numberEl.innerText).then(() => { statusEl.innerText = "✓ Nomor rekening tersalin"; setTimeout(() => statusEl.innerText = "", 2000); }); }); });
 
-// --- SISTEM AUTO UPDATE ---
-const APP_VERSION = "5.6.5"; // <--- GANTI ANGKA INI SETIAP KALI MAU DEPLOY (Misal naik ke 5.6.2)
-
+// --- AUTO UPDATE SYSTEM ---
+const APP_VERSION = "5.6.8"; // Updated Version
 async function checkAppVersion() {
     const savedVersion = localStorage.getItem('quizzy_version');
-    
-    // Jika versi beda atau belum ada
     if (savedVersion !== APP_VERSION) {
-        console.log(`Update ditemukan: ${savedVersion} -> ${APP_VERSION}`);
-        
-        // 1. Bersihkan Cache Storage (Service Worker Cache)
-        if ('caches' in window) {
-            const names = await caches.keys();
-            await Promise.all(names.map(name => caches.delete(name)));
-        }
-
-        // 2. Unregister Service Worker lama agar yang baru masuk
-        if ('serviceWorker' in navigator) {
-            const regs = await navigator.serviceWorker.getRegistrations();
-            for (let reg of regs) {
-                await reg.unregister();
-            }
-        }
-
-        // 3. Simpan versi baru
-        localStorage.setItem('quizzy_version', APP_VERSION);
-
-        // 4. Reload Halaman dengan Hard Refresh
-        // alert("Memperbarui Aplikasi..."); // Opsional: Beritahu user
-        window.location.reload(true);
+        if ('caches' in window) { const names = await caches.keys(); await Promise.all(names.map(name => caches.delete(name))); }
+        if ('serviceWorker' in navigator) { const regs = await navigator.serviceWorker.getRegistrations(); for (let reg of regs) { await reg.unregister(); } }
+        localStorage.setItem('quizzy_version', APP_VERSION); window.location.reload(true);
     }
 }
-
-// Jalankan pengecekan versi sebelum init aplikasi
 checkAppVersion();
+if ('serviceWorker' in navigator) { window.addEventListener('load', () => { navigator.serviceWorker.register('./service-worker.js').then(reg => { reg.onupdatefound = () => { const newWorker = reg.installing; newWorker.onstatechange = () => { if (newWorker.state === 'installed' && navigator.serviceWorker.controller) { if(confirm("Update baru tersedia! Muat ulang sekarang?")) { window.location.reload(true); } } }; }; }).catch(err => console.log('SW Fail:', err)); }); }
 
-// Registrasi Service Worker Baru
-if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./service-worker.js')
-            .then(reg => {
-                // Cek jika ada update di background
-                reg.onupdatefound = () => {
-                    const newWorker = reg.installing;
-                    newWorker.onstatechange = () => {
-                        if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                            // Update tersedia di background, paksa refresh
-                            if(confirm("Update baru tersedia! Muat ulang sekarang?")) {
-                                window.location.reload(true);
-                            }
-                        }
-                    };
-                };
-            })
-            .catch(err => console.log('SW Fail:', err));
-    });
-}
-
-window.onload = app.auth.init;
-window.onload = app.auth.init;
+// [FIX #1] Single Entry Point
+window.addEventListener('DOMContentLoaded', () => { app.auth.init(); });
 </script>
 </body>
 </html>
